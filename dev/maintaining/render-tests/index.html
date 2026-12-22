@@ -833,6 +833,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#teststest_helmpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>tests/test_helm.py</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1482,6 +1493,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#teststest_helmpy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        <code>tests/test_helm.py</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1764,6 +1786,35 @@ lists combinations the questions' validators must reject.</p>
 <tr>
 <td><code>test_warn_on_unanswered_required_questions</code></td>
 <td>Warns about a question with no default that no entry answers</td>
+</tr>
+</tbody>
+</table>
+<h2 id="teststest_helmpy"><code>tests/test_helm.py</code><a class="headerlink" href="#teststest_helmpy" title="Permanent link">&para;</a></h2>
+<p>Checks the chart and release automation this template gives its Standard projects, which are
+charts.</p>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test_knope_versions_the_chart</code></td>
+<td>Knope's <code>versioned_files</code> regex finds <code>Chart.yaml</code>'s <code>version</code> line, and nothing else such as <code>appVersion</code>, at the version Knope starts from</td>
+</tr>
+<tr>
+<td><code>test_release_dispatches_chart_publish</code></td>
+<td>A GitHub project's release workflow dispatches Helm (Auto): Publish Release Chart, with <code>actions: write</code>, and that workflow pushes to the configured registry path with <code>id-token: write</code></td>
+</tr>
+<tr>
+<td><code>test_release_pipeline_triggers_chart_publish</code></td>
+<td>An Azure DevOps project's chart pipeline follows the release pipeline by its registered name, and pushes to the configured registry path through <code>acr_service_connection</code></td>
+</tr>
+<tr>
+<td><code>test_helm_tasks_pass_only_known_flags</code></td>
+<td>A Template project's Helm integration-test tasks pass only flags the script accepts, with the Azure DevOps pair only where the template covers Azure DevOps</td>
 </tr>
 </tbody>
 </table>
