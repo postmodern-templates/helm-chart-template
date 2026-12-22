@@ -13,7 +13,7 @@ def _config_path() -> Path | None:
     """Find the project's zensical.toml in the nearest directory above this file.
 
     That's the parent for a project's scripts/, and the repo root for a template's own
-    copy of them, whose parent (template/) has only zensical.toml.jinja.
+    copy of them, whose parent (template/) has only zensical.toml's template.
 
     Returns:
         The file's path, or None if there's none.

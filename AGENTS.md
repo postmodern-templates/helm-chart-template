@@ -28,6 +28,9 @@ mise x -- pytest "template/{% if is_template %}tests{% endif %}/"
   `INVALID_ANSWER_MATRIX` entry.
 - `test_answer_matrix_coverage.py`: audits `answer_matrix.py` against the real question set.
 
+`docs/maintaining/render-tests.md` lists each test and what it checks. **Update it whenever you
+add, remove, or change a test.**
+
 Keep `answer_matrix.py` in step with `copier.yml.jinja` in the same change:
 
 - **New question or new choice value:** use every value in at least one
@@ -50,10 +53,19 @@ shouldn't inherit it; then add it to root `tests/` only. Run each copy before co
 
 A hook's tool entry in `mise.toml.jinja` and its gate in `prek.toml.jinja` must use the same
 condition. `test_hook_tools_available` checks that every local prek hook's tool is installed
-for each answer combination, and relies on that match. `actionlint` needs
-`is_template or using_github`, not `using_github` alone: `copy-template-files` copies all of
-`template/`, workflows included, into every Template project, so an Azure DevOps Template
-project still runs actionlint.
+for each answer combination, and relies on that match. `jactionlint` needs
+`covers_github`, not `using_github`: `copy-template-files` copies all of `template/`,
+workflows included, into every Template project, so an Azure DevOps Template project still
+runs jactionlint. Gate other platform content on `covers_github` or `covers_azdo` for the same
+reason.
+
+## Content for the first copy only
+
+Copier sets `_copier_operation` for tasks and `_exclude` only, not when it renders file
+contents. To write something into a file on the first `copier copy` only, gate it on
+`not project_initialized`: the answers file records `project_initialized: true`, so it's unset
+on a first copy and set on both sides of every `copier update`. Existing projects then never
+receive the content, and an update has no diff to conflict with.
 
 ## Setup checklist
 
@@ -63,12 +75,22 @@ the user to configure, replace, or complete something after copying.**
 
 ## Integration test runbooks
 
-The `runbook-*.md` pages in `docs/maintaining/integration-testing/` hold every step of an
-integration test run, including what a `copier copy` can't verify: whether a workflow or
-pipeline authenticates, triggers, and does its job. Both are static and unconditional, since a
-template author tests every feature on both platforms, and each step is exact, the same on
-every run. **Add to the relevant one whenever a new or changed workflow or pipeline needs its
-behavior checked by hand.**
+The `runbook-*.md` pages in `docs/maintaining/integration-testing/` list only what a person
+does in an integration test run: setup, starting the run, the checks that need judgment,
+updating Repo B, and cleanup. Each is static and unconditional, since a template author tests
+every feature on both platforms, and each step is exact, the same on every run.
+`automated-checks.md` beside them lists every check the scripts run, one line each, with the
+function that runs it. **When a script gains, drops, or changes a check, update
+`automated-checks.md` in the same change. Add a runbook step only for what a script can't
+check.**
+
+`runbook-key-vault.md` tests an external secret store on demand, not every release, and records
+each run. **When a change touches the Key Vault wiring (the `key-vault-*` actions and pipeline
+templates, or a workflow's or pipeline's Key Vault steps) or bumps `azure/login` or the
+`AzureKeyVault` task a major version, say that the Key Vault test needs a run.**
+Record each run as a row in root `docs/`'s Test Records table only; `template/`'s copy of the
+table stays empty, so descendants don't inherit this project's runs. `copier update` keeps the
+root rows (see [Managed files](#managed-files)).
 
 ## Renovate `schedule` cron syntax is not standard cron
 
@@ -78,10 +100,11 @@ looks like 5-field cron, but Renovate reads it differently on every platform:
 - The minutes field **must** be `*`. Renovate has no minute-level granularity, and a schedule
   that restricts minutes is invalid.
 - A schedule defines an allowed **time window**, not a trigger time. Renovate runs on its own
-  polling cadence, outside this project, and acts only inside the window.
+  polling cadence, outside this project, and acts only inside the window. The Mend-hosted app
+  runs every few hours, so it can skip a one-hour window entirely; keep the window a full day.
 
-So `"* 18 1 * *"` is the correct form for "once a month, on the 1st, during hour 18". Don't
-change it to `"0 18 1 * *"`: that restricts the minutes field, which Renovate rejects.
+So `"* * 1 * *"` is the correct form for "once a month, on the 1st". Don't change it to
+`"0 0 1 * *"`: that restricts the minutes field, which Renovate rejects.
 
 Reference: <https://docs.renovatebot.com/key-concepts/scheduling/>
 
@@ -103,8 +126,18 @@ Tooling writes these; don't edit them by hand:
 - `docs-site/` (when docs are built into the repo): CI rebuilds
   it from `docs/` whenever docs change on `main`.
 
-Files from the parent template change through `mise run copier-update`. A local edit to one is
-kept, but every later update has to merge around it.
+Files from the parent template change through `mise run copier-update`, which never overwrites
+a local edit. It diffs renders of the old and new template versions and merges that diff three
+ways with this project's local changes. A local edit survives every update; only a parent
+change to the same or adjacent lines touches it, and that surfaces as a conflict to resolve,
+not a silent loss. Check Copier's docs before asserting how an update treats a file; don't
+reason from memory.
+
+An update can add questions. **Ask the user to answer each one; never accept a default for
+them.** Don't pass `--defaults` to an update. Before committing one, treat each answer it added
+to `.config/copier-answers.yml` as a new question: show the user its help text and default
+from the parent template's `copier.yml`, and confirm it. If they choose differently, rerun the
+update with `-d <question>=<answer>`.
 
 ## Documentation
 

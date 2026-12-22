@@ -45,8 +45,25 @@ supported for every 1.x release and is removed in 2.0.0.
 that crosses one, read that release's **Breaking Changes** in the changelog and follow its steps
 as part of the same update.
 
-To stay on the current major for now, pass the newest tag in that major explicitly:
+To stay on the current major for now, update to the newest release in it instead:
 
 ```bash
-mise run copier-update --vcs-ref=<tag>
+mise run copier-update --within-major
 ```
+
+On a maintenance line (a `release/<major>.x` branch), `mise run copier-update` stays on the
+current major without the flag.
+
+## Updating to a prerelease
+
+`copier update` skips prerelease tags (such as `v1.1.0-rc.0`). To try one, pass its tag with
+`--vcs-ref`, or pass `--prereleases` to move to the latest tag, prerelease or not:
+
+```bash
+mise run copier-update --prereleases
+```
+
+A project on a prerelease moves only with one of these flags until that release ships: the newest
+release is older than the prerelease, and Copier refuses to downgrade. Once the release ships, a
+plain `copier update` moves to it, and the changesets it writes list only what changed after the
+prerelease.

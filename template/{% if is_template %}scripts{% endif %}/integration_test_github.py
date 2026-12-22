@@ -42,14 +42,45 @@ from console import (
 )
 from docs_links import docs_page_url
 from repo_edits import (
+    ABANDONED_PACKAGE,
+    ABANDONED_REPO,
+    BROKEN_LINK_URL,
+    DOCS_CHANGE_BRANCH,
+    DOCS_CHANGE_TEXT,
+    LINK_CHECK_STEP,
+    MISE_ACTION_LOCKED_MESSAGE,
+    MISNAMED_LINE,
+    NEW_LINE,
+    OLD_EXTRA_PACKAGE,
+    OLD_LINE,
+    POST_UPDATE_BODY,
+    POST_UPDATE_BRANCH,
+    POST_UPDATE_TITLE,
+    PREK_ALL_FILES_MESSAGE,
+    RELOCK_COMMIT,
+    TOOL_AUDIT_REPORT,
+    TOOL_AUDIT_STEP,
+    VULNERABLE_PACKAGE,
+    add_docs_change,
     local_clone_dir,
     local_clones,
+    newest_stable_tag,
+    next_patch,
+    pin_release,
     prepare_repo_a,
     prepare_repo_b,
+    push_branch_at,
+    push_broken_link,
     push_older_recorded_version,
+    push_post_update_branch,
     remove_clones,
     repo_b_clone,
+    source_head,
+    start_release_line,
+    tag_on_branch,
+    template_docs_root,
 )
+from web_checks import broken_images, broken_links, fetch_text, fetch_until, links
 
 # Default `gh auth login` scopes cover both; see the Secrets and Tokens docs page.
 REQUIRED_SCOPES = ("repo", "workflow")
@@ -64,6 +95,9 @@ LEGACY_COPIER_UPDATE_CHECK = "maint-auto-copierupdatecheck.yml"
 # The status check settings.yml.jinja's ruleset requires before a PR can merge: PR
 # Validation's `tests` job.
 REQUIRED_CHECK = "tests"
+
+# The workflow that relocks mise on each Renovate push.
+RELOCK_WORKFLOW = "maint-auto-renovaterelock.yml"
 
 # Must match _tasks' project_description -d flag in create() below.
 PROJECT_DESCRIPTION = "Integration Test - NOT FOR PUBLIC USE, safe to delete"
@@ -182,7 +216,8 @@ def create(
 ) -> None:
     """Run the template to create the test repo.
 
-    `extra_answers` adds -d arguments, for a child template's own questions.
+    `extra_answers` adds -d arguments, for answers this function doesn't set, such as
+    a child template's own questions.
 
     `github_username` is set to `login`, the account gh is logged in as, instead of
     auto-detected from local git config, and `github_org` to `owner` when that's another
@@ -278,17 +313,21 @@ def list_tags(repo: str) -> set[str]:
     return tags
 
 
-def latest_run_id(repo: str, workflow_file: str, *, event: str) -> str:
+def latest_run_id(
+    repo: str, workflow_file: str, *, event: str, branch: str | None = None
+) -> str:
     """Return the most recent run's ID for a workflow and event, or "" if none exist.
 
     Filtering by event matters for a workflow with more than one trigger, such as
     release-auto-preparereleasepr.yml: a push from a merge and a manual dispatch each
-    start a run, and either can be the newest.
+    start a run, and either can be the newest. `branch` filters by the run's branch, so
+    a run on main can't pass for one on a maintenance line.
 
     Returns:
         The run ID as a string, or "".
 
     """
+    branch_args = ["--branch", branch] if branch else []
     return gh_value(
         "run",
         "list",
@@ -298,6 +337,7 @@ def latest_run_id(repo: str, workflow_file: str, *, event: str) -> str:
         workflow_file,
         "--event",
         event,
+        *branch_args,
         "--limit",
         "1",
         "--json",
@@ -308,7 +348,13 @@ def latest_run_id(repo: str, workflow_file: str, *, event: str) -> str:
 
 
 def wait_for_new_run(
-    repo: str, workflow_file: str, before_id: str, *, event: str, timeout: int = 60
+    repo: str,
+    workflow_file: str,
+    before_id: str,
+    *,
+    event: str,
+    branch: str | None = None,
+    timeout: int = 60,
 ) -> int:
     """Poll for a new run of `workflow_file` to appear after `before_id`.
 
@@ -324,7 +370,7 @@ def wait_for_new_run(
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
-        current = latest_run_id(repo, workflow_file, event=event)
+        current = latest_run_id(repo, workflow_file, event=event, branch=branch)
         if current and current != before_id:
             return int(current)
         time.sleep(5)
@@ -362,10 +408,12 @@ def open_pr_wait_and_merge(
     filename: str = "",
     *,
     edit: Callable[[Path], None] | None = None,
+    base: str = "main",
 ) -> str:
     """Open a passing PR and merge it, the only way commits reach main.
 
-    The PR adds a scratch file named `filename`, or makes `edit`'s changes instead.
+    The PR adds a scratch file named `filename`, or makes `edit`'s changes instead. It
+    targets `base`, which can be a maintenance line instead of main.
 
     Branch protection requires every change to go through a PR, even from the repo
     owner, so a direct `git push` to main is rejected. Merging a PR also matches how
@@ -378,7 +426,8 @@ def open_pr_wait_and_merge(
     """
     run("git", "checkout", "main", cwd=dest)
     run("git", "pull", cwd=dest)
-    run("git", "switch", "-c", branch, cwd=dest)
+    run("git", "fetch", "origin", cwd=dest)
+    run("git", "switch", "-c", branch, f"origin/{base}", cwd=dest)
     if edit is None:
         Path(dest, filename).write_text(SCRATCH_FILE_CONTENT, newline="\n")
     else:
@@ -394,7 +443,7 @@ def open_pr_wait_and_merge(
         "--head",
         branch,
         "--base",
-        "main",
+        base,
         "--title",
         commit_message,
         "--body",
@@ -555,14 +604,22 @@ def step_conclusion(repo: str, run_id: int, step_name: str) -> str | None:
 
 
 def report_settings_checks(
-    repo: str, homepage: str, failures: list[str], *, zensical_ghpages: bool
+    repo: str,
+    homepage: str,
+    failures: list[str],
+    *,
+    zensical_ghpages: bool,
+    dependabot_alerts: bool,
+    topics: list[str],
 ) -> None:
     """Report each part of .github/settings.yml the copy should have applied.
 
-    Covers the `repository`, `actions`, `labels`, `rulesets`, and `environments`
-    blocks; every top-level key that file sets, not just a sample of them. verify()
-    checks `pages`. The `github-pages` environment only exists when `zensical_ghpages`
-    is true: settings.yml.jinja only declares it in that case.
+    Covers the `repository`, `topics`, `actions`, `labels`, `rulesets`, and
+    `environments` blocks; every top-level key that file sets, not just a sample of
+    them. verify() checks `pages`. The `github-pages` environment only exists when
+    `zensical_ghpages` is true: settings.yml.jinja only declares it in that case. With
+    `dependabot_alerts`, also checks the Dependabot alerts that creating the repo, or
+    the update that adds them, turns on alongside the file.
     """
     repo_data = json.loads(
         run("gh", "api", f"repos/{repo}", check=False, capture=True).stdout or "{}"
@@ -582,6 +639,13 @@ def report_settings_checks(
         failures,
         "delete_branch_on_merge is set",
         repo_data.get("delete_branch_on_merge") is True,
+    )
+    # The list form only adds topics, so the repo may have more.
+    check(
+        failures,
+        "settings.yml's topics are set",
+        set(topics) <= set(repo_data.get("topics") or []),
+        f"got {repo_data.get('topics')!r}, expected {topics!r}",
     )
 
     labels = run(
@@ -613,6 +677,15 @@ def report_settings_checks(
         "default-branch-protection ruleset exists",
         "default-branch-protection" in rulesets.stdout.split(),
     )
+
+    if dependabot_alerts:
+        # 204 when alerts are on, 404 when they're off.
+        alerts = run(
+            "gh", "api", f"repos/{repo}/vulnerability-alerts", check=False, capture=True
+        )
+        check(
+            failures, "Dependabot alerts are on", alerts.returncode == 0, alerts.stderr
+        )
 
     workflow_permissions = json.loads(
         run(
@@ -712,7 +785,12 @@ def verify(
         )
         return
     report_settings_checks(
-        repo, settings_homepage(dest), failures, zensical_ghpages=zensical_ghpages
+        repo,
+        settings_homepage(dest),
+        failures,
+        zensical_ghpages=zensical_ghpages,
+        dependabot_alerts=turns_on_dependabot_alerts(dest),
+        topics=settings_topics(dest),
     )
 
 
@@ -728,6 +806,20 @@ def uses_gh_settings(dest: str) -> bool:
     """
     text = Path(dest, ".github", "settings.yml").read_text(encoding="utf-8")
     return re.search(r"(?m)^version: 1$", text) is not None
+
+
+def turns_on_dependabot_alerts(dest: str) -> bool:
+    """Check whether a repo's release turns on Dependabot alerts.
+
+    Releases that do say so in .github/settings.yml's header, which the migration that
+    turns them on for an existing project also reads.
+
+    Returns:
+        True if the release turns on Dependabot alerts.
+
+    """
+    text = Path(dest, ".github", "settings.yml").read_text(encoding="utf-8")
+    return "vulnerability-alerts" in text
 
 
 def publishes_to_ghpages(dest: str) -> bool:
@@ -754,6 +846,21 @@ def settings_homepage(dest: str) -> str:
     text = Path(dest, ".github", "settings.yml").read_text(encoding="utf-8")
     match = re.search(r'(?m)^\s+homepage:\s*"?([^"\n]*?)"?\s*$', text)
     return match[1] if match else ""
+
+
+def settings_topics(dest: str) -> list[str]:
+    """Read the topics a repo's own .github/settings.yml sets.
+
+    Reading them, as settings_homepage() reads the homepage, keeps verify() right for
+    a repo copied at a release before settings.yml set any.
+
+    Returns:
+        The top-level `topics:` list, or [] if settings.yml sets none.
+
+    """
+    text = Path(dest, ".github", "settings.yml").read_text(encoding="utf-8")
+    match = re.search(r"(?m)^topics:\n((?:  - .*\n?)+)", text)
+    return re.findall(r"(?m)^  - (\S+)", match[1]) if match else []
 
 
 def codecov_token() -> str:
@@ -817,6 +924,20 @@ def check_coverage_upload(repo: str, run_id: str, failures: list[str]) -> None:
         "Codecov accepts the upload",
         "Upload queued for processing complete" in log,
         f"run {run_id}'s log has no 'Upload queued for processing complete'",
+    )
+
+    # Codecov processes an accepted upload on its own schedule. Its API answers for a
+    # public repo without a token.
+    report_url = (
+        f"https://api.codecov.io/api/v2/github/{repo.split('/')[0]}/repos/"
+        f"{repo.split('/')[1]}/report/?branch=integration-test/setup"
+    )
+    report = fetch_until(report_url, '"name":"README.md"', timeout=600)
+    check(
+        failures,
+        "Codecov shows a report for the setup branch",
+        '"name":"README.md"' in report,
+        f"{report_url} doesn't list README.md",
     )
 
 
@@ -949,6 +1070,13 @@ def check_copier_update_check(
         detected_available == expect_update_available,
         f"'Notify if Update is Available' step conclusion was {notify_step!r}",
     )
+    if expect_update_available:
+        check(
+            failures,
+            f"Notify if Update is Available sends its notification{on}",
+            notify_step == "success",
+            f"its conclusion was {notify_step!r}",
+        )
 
 
 def check_noop_update(dest: str, vcs_ref: str, failures: list[str]) -> None:
@@ -981,23 +1109,464 @@ def check_noop_update(dest: str, vcs_ref: str, failures: list[str]) -> None:
         not status.stdout.strip(),
         status.stdout.strip(),
     )
+    if status.stdout.strip():
+        # Put the clone back as it was, conflicts included, so the checks after this one
+        # still run.
+        run("git", "reset", "--hard", "HEAD", cwd=dest)
+        run("git", "clean", "-fd", cwd=dest)
 
 
-def check_repo_health_check(repo: str, failures: list[str]) -> None:
-    """Run Monthly Maintenance's Repo Health Check job and confirm it completes clean.
+def step_log(repo: str, run_id: int, step_name: str) -> str:
+    """Return one named step's log lines from a finished run, across its jobs.
 
-    workflow-keepalive is gated `if: github.event_name == 'schedule'`, so a manual
-    dispatch here only exercises the link check; that's covered by the overall
-    run conclusion.
+    `gh run view --log` prefixes each line with its job's and step's names, separated
+    by tabs. It names the step from the per-step files in the run's log archive, and
+    GitHub sometimes serves an archive without them, which leaves every line labelled
+    "UNKNOWN STEP". For such a job, this keeps the lines timestamped within the step's
+    start and end, which the jobs API gives to the second: a line from an adjacent step
+    in the same second can slip in.
+
+    Returns:
+        The step's lines, joined; "" if no step by that name logged anything.
+
     """
-    step("Checking Maint (Auto): Monthly Maintenance's Repo Health Check")
-    run_id = monthly_maintenance_run(repo, "repo_health_check")
+    log = run(
+        "gh", "run", "view", str(run_id), "--repo", repo, "--log",
+        check=False, capture=True, echo=False,
+    )  # fmt: skip
+    lines = [
+        parts
+        for parts in (line.split("\t", 2) for line in log.stdout.splitlines())
+        if len(parts) == 3
+    ]
+    named = [text for _, name, text in lines if name == step_name]
+    if named or not any(name == "UNKNOWN STEP" for _, name, _ in lines):
+        return "\n".join(named)
+    jobs = json.loads(
+        gh_value("run", "view", str(run_id), "--repo", repo, "--json", "jobs")
+    )["jobs"]
+    windows = {
+        job["name"]: (job_step["startedAt"][:19], job_step["completedAt"][:19])
+        for job in jobs
+        for job_step in job["steps"]
+        if job_step["name"] == step_name
+        and job_step.get("startedAt")
+        and job_step.get("completedAt")
+    }
+    found = []
+    for job, name, text in lines:
+        # Each line starts with an ISO 8601 UTC timestamp, which compares as text.
+        if name == "UNKNOWN STEP" and job in windows:
+            start, end = windows[job]
+            if start <= text.lstrip("\ufeff")[:19] <= end:
+                found.append(text)
+    return "\n".join(found)
+
+
+def check_broken_link_fails(repo: str, dest: str, failures: list[str]) -> None:
+    """Run the Repo Health Check on a branch with a broken link; confirm it names it."""
+    step("Checking a broken link fails Monthly Maintenance's Repo Health Check")
+    branch = push_broken_link(dest)
+    run_id = monthly_maintenance_run(repo, "repo_health_check", ref=branch)
     conclusion = wait_for_run(repo, run_id)
     check(
         failures,
-        "Repo Health Check job succeeds",
+        "Repo Health Check job fails on a broken link",
+        conclusion == "failure",
+        conclusion,
+    )
+    check(
+        failures,
+        "Repo Health Check names the broken link",
+        BROKEN_LINK_URL in step_log(repo, run_id, LINK_CHECK_STEP),
+        f"the {LINK_CHECK_STEP} step's log doesn't name {BROKEN_LINK_URL}",
+    )
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "push", "origin", "--delete", branch, cwd=dest)
+
+
+def check_repo_health_check(repo: str, failures: list[str]) -> None:
+    """Run Monthly Maintenance's Repo Health Check job and check its two steps.
+
+    The link check must pass, and the tool audit must run to the end. `mise audit`
+    fails on any advisory against a pinned tool, even one no release fixes yet, so a
+    failed audit still passes this check when its log reports those advisories: that
+    result tracks OSV.dev, not the template. workflow-keepalive is gated
+    `if: github.event_name == 'schedule'`, so a manual dispatch skips it.
+    """
+    step("Checking Maint (Auto): Monthly Maintenance's Repo Health Check")
+    run_id = monthly_maintenance_run(repo, "repo_health_check")
+    wait_for_run(repo, run_id)
+    links = step_conclusion(repo, run_id, LINK_CHECK_STEP)
+    check(
+        failures,
+        "Repo Health Check's link check passes",
+        links == "success",
+        f"the {LINK_CHECK_STEP} step's conclusion was {links!r}",
+    )
+    audit = step_conclusion(repo, run_id, TOOL_AUDIT_STEP)
+    reported = audit == "failure" and bool(
+        TOOL_AUDIT_REPORT.search(step_log(repo, run_id, TOOL_AUDIT_STEP))
+    )
+    check(
+        failures,
+        "Repo Health Check's tool audit runs",
+        audit == "success" or reported,
+        f"the {TOOL_AUDIT_STEP} step's conclusion was {audit!r}",
+    )
+    if reported:
+        say(f"  The tool audit reports advisories; see run {run_id}'s log.")
+
+
+def check_abandoned_dependencies(repo: str, failures: list[str]) -> None:
+    """Run Monthly Maintenance's Abandoned Dependencies job and check its issue.
+
+    Repo A's setup PR pinned a package whose GitHub repository is archived, so the
+    job opens an issue naming that repository.
+    """
+    step("Checking Maint (Auto): Monthly Maintenance's Abandoned Dependencies")
+    run_id = monthly_maintenance_run(repo, "abandoned_dependencies")
+    conclusion = wait_for_run(repo, run_id)
+    check(
+        failures,
+        "Abandoned Dependencies job succeeds",
         conclusion == "success",
         conclusion,
+    )
+    # Issues take the bot's login as author; the app/ form matches only PRs.
+    titles = gh_value(
+        "issue", "list", "--repo", repo, "--state", "open",
+        "--author", "github-actions[bot]", "--json", "title", "--jq", ".[].title",
+    )  # fmt: skip
+    check(
+        failures,
+        f"Abandoned Dependencies opens an issue for {ABANDONED_REPO}",
+        any(ABANDONED_REPO in title for title in titles.splitlines()),
+        f"open issues: {titles.splitlines()}",
+    )
+
+
+def poll(fetch: Callable[[], object], done: Callable[[object], bool], *, timeout: int):
+    """Call `fetch` every 20 seconds until `done` accepts its result or time runs out.
+
+    For what an app outside the repo's CI, such as Renovate, does on its own cadence.
+
+    Returns:
+        The last result `fetch` returned.
+
+    """
+    deadline = time.time() + timeout
+    result = fetch()
+    while not done(result) and time.time() < deadline:
+        time.sleep(20)
+        result = fetch()
+    return result
+
+
+def app_prs(repo: str, app: str) -> list[dict]:
+    """Return the open PRs a GitHub App opened in `repo`.
+
+    Returns:
+        Each PR's number, title, and head branch.
+
+    """
+    return json.loads(
+        gh_value(
+            "pr", "list", "--repo", repo, "--author", f"app/{app}", "--state", "open",
+            "--json", "number,title,headRefName",
+            echo=False,
+        )
+        or "[]"
+    )  # fmt: skip
+
+
+def pr_head(repo: str, number: int) -> dict:
+    """Return a PR's head commit.
+
+    Returns:
+        The commit as `gh pr view --json commits` gives it: its oid, messageHeadline,
+        and authors.
+
+    """
+    commits = json.loads(
+        gh_value(
+            "pr", "view", str(number), "--repo", repo, "--json", "commits",
+            echo=False,
+        )
+        or "{}"
+    ).get("commits", [])  # fmt: skip
+    return commits[-1] if commits else {}
+
+
+def required_check(repo: str, number: int, run_id: int) -> dict:
+    """Return the PR's required check from one run, once it reports, or {}.
+
+    Returns:
+        The check as `gh pr view --json statusCheckRollup` gives it.
+
+    """
+
+    def fetch() -> dict:
+        rollup = json.loads(
+            gh_value(
+                "pr", "view", str(number), "--repo", repo,
+                "--json", "statusCheckRollup",
+                echo=False,
+            )
+            or "{}"
+        ).get("statusCheckRollup", [])  # fmt: skip
+        return next(
+            (
+                c
+                for c in rollup
+                if c.get("name") == REQUIRED_CHECK
+                and f"/runs/{run_id}/" in (c.get("detailsUrl") or "")
+                and c.get("status") == "COMPLETED"
+            ),
+            {},
+        )
+
+    return poll(fetch, bool, timeout=120)
+
+
+def check_renovate_pr(
+    repo: str, pr: dict, label: str, failures: list[str], *, relocks: bool
+) -> int | None:
+    """Check that a Renovate PR's head passes PR Validation, after any relock.
+
+    Maint (Auto): Relock mise on Renovate Branches runs on each Renovate push. When the
+    push leaves the lockfiles stale, it commits a relock and approves the pull_request
+    run of PR Validation that GitHub holds on a GITHUB_TOKEN push. Either way, the
+    pull_request run on the PR's head commit has to pass and report the check the merge
+    requires. `relocks` says whether Renovate's own commit is known to leave the
+    lockfiles stale, as a bump only a custom regex manager tracks does.
+
+    Returns:
+        The ID of PR Validation's run on the PR's head commit, or None.
+
+    """
+    branch = pr["headRefName"]
+
+    def relock_run() -> str:
+        return gh_value(
+            "run", "list", "--repo", repo, "--workflow", RELOCK_WORKFLOW,
+            "--branch", branch, "--limit", "1", "--json", "databaseId",
+            "--jq", ".[0].databaseId // \"\"",
+            echo=False,
+        )  # fmt: skip
+
+    relock_id = poll(relock_run, bool, timeout=300)
+    if not relock_id:
+        check(failures, f"the relock workflow runs on Renovate's {label} PR", False)
+        return None
+    conclusion = wait_for_run(repo, int(relock_id))
+    check(
+        failures,
+        f"the relock workflow succeeds on Renovate's {label} PR",
+        conclusion == "success",
+        conclusion,
+    )
+    head = pr_head(repo, pr["number"])
+    if relocks:
+        authors = [a.get("login") for a in head.get("authors", [])]
+        check(
+            failures,
+            f"the relock workflow commits relocked files to Renovate's {label} PR",
+            head.get("messageHeadline") == RELOCK_COMMIT,
+            f"head commit: {head.get('messageHeadline')!r} by {authors}",
+        )
+
+    # A run GitHub still holds at action_required hasn't been approved yet.
+    not_held = '[.[] | select(.conclusion != "action_required")][0].databaseId // ""'
+
+    def validation_run() -> str:
+        return gh_value(
+            "run", "list", "--repo", repo, "--workflow", "test-auto-prvalidation.yml",
+            "--branch", branch, "--commit", head.get("oid", ""), "--event",
+            "pull_request", "--limit", "10", "--json", "databaseId,conclusion",
+            "--jq", not_held,
+            echo=False,
+        )  # fmt: skip
+
+    run_id = poll(validation_run, bool, timeout=300)
+    if not run_id:
+        check(failures, f"PR Validation runs on Renovate's {label} PR", False, "no run")
+        return None
+    conclusion = wait_for_run(repo, int(run_id))
+    check(
+        failures,
+        f"PR Validation passes on Renovate's {label} PR",
+        conclusion == "success",
+        conclusion,
+    )
+    status = required_check(repo, pr["number"], int(run_id))
+    check(
+        failures,
+        f"that run reports the {REQUIRED_CHECK!r} check on Renovate's {label} PR",
+        status.get("conclusion") == "SUCCESS",
+        f"the PR's {REQUIRED_CHECK!r} check from run {run_id}: {status!r}",
+    )
+    log = run(
+        "gh", "run", "view", str(run_id), "--repo", repo, "--log",
+        check=False, capture=True, echo=False,
+    ).stdout  # fmt: skip
+    check(
+        failures,
+        f"PR Validation installs mise --locked on Renovate's {label} PR",
+        MISE_ACTION_LOCKED_MESSAGE in log,
+        f"run {run_id}'s log doesn't say so",
+    )
+    return int(run_id)
+
+
+def check_renovate_app(repo: str, failures: list[str]) -> None:
+    """Check what the Renovate GitHub App does once Repo A's setup lifts its schedule.
+
+    Renovate runs outside the repo's CI, on its own cadence; it usually answers within a
+    few minutes. Repo A's setup merge pinned an old typos, an old extra in copier's
+    `with` list, a vulnerable jinja2, and an abandoned pytest-runner.
+    """
+    step("Checking the Renovate GitHub App")
+
+    def dashboard() -> str:
+        return gh_value(
+            "issue", "list", "--repo", repo, "--author", "app/renovate",
+            "--search", "Dependency Dashboard in:title", "--json", "body",
+            "--jq", ".[0].body // \"\"",
+            echo=False,
+        )  # fmt: skip
+
+    def abandoned(body: str) -> str:
+        section = body.partition("## Abandoned Dependencies")[2]
+        return section.partition("\n## ")[0]
+
+    body = poll(dashboard, lambda b: ABANDONED_PACKAGE in abandoned(b), timeout=1200)
+    check(failures, "Renovate opens a Dependency Dashboard issue", bool(body))
+    check(
+        failures,
+        f"the Dependency Dashboard lists {ABANDONED_PACKAGE} as abandoned",
+        ABANDONED_PACKAGE in abandoned(body),
+        "its Abandoned Dependencies section doesn't name it",
+    )
+    pinned = gh_value(
+        "issue", "list", "--repo", repo, "--author", "app/renovate",
+        "--search", "Dependency Dashboard in:title", "--json", "isPinned",
+        "--jq", ".[0].isPinned // false",
+        echo=False,
+    )  # fmt: skip
+    check(failures, "Renovate pins the Dependency Dashboard issue", pinned == "true")
+
+    def wanted(prs: list[dict]) -> tuple[dict | None, dict | None, dict | None]:
+        typos = next((p for p in prs if "typos" in p["title"].lower()), None)
+        extra = next((p for p in prs if OLD_EXTRA_PACKAGE in p["title"].lower()), None)
+        security = next(
+            (
+                p
+                for p in prs
+                if VULNERABLE_PACKAGE in p["title"].lower()
+                and p["title"].endswith("[security]")
+            ),
+            None,
+        )
+        return typos, extra, security
+
+    prs = poll(
+        lambda: app_prs(repo, "renovate"), lambda p: all(wanted(p)), timeout=1200
+    )
+    typos, extra, security = wanted(prs)
+    titles = [p["title"] for p in prs]
+    check(failures, "Renovate opens a PR bumping typos", bool(typos), f"PRs: {titles}")
+    check(
+        failures,
+        f"Renovate opens a PR bumping {OLD_EXTRA_PACKAGE}",
+        bool(extra),
+        f"PRs: {titles}",
+    )
+    check(
+        failures,
+        f"Renovate opens a [security] PR fixing {VULNERABLE_PACKAGE}",
+        bool(security),
+        f"PRs: {titles}",
+    )
+    if extra:
+        check_renovate_pr(repo, extra, OLD_EXTRA_PACKAGE, failures, relocks=True)
+    if not typos:
+        return
+    run_id = check_renovate_pr(repo, typos, "typos", failures, relocks=False)
+    if not run_id:
+        return
+    check(
+        failures,
+        "Renovate's typos PR runs prek on every file",
+        PREK_ALL_FILES_MESSAGE in step_log(repo, run_id, "Run Prek Tests"),
+        f"run {run_id}'s Run Prek Tests log doesn't say so",
+    )
+    title_check = step_conclusion(
+        repo, run_id, "Check PR Title is a Conventional Commit"
+    )
+    check(
+        failures,
+        "Renovate's typos PR skips the PR title check",
+        title_check == "skipped",
+        f"its conclusion was {title_check!r}",
+    )
+
+
+# The contributions the template credits the author for on first copy.
+AUTHOR_CONTRIBUTIONS = {"code", "maintenance", "doc", "infra", "test"}
+
+
+def check_all_contributors(
+    repo: str, dest: str, login: str, failures: list[str]
+) -> None:
+    """Check the author's All Contributors credit, then that the bot answers a comment.
+
+    Asks the bot, on the Template Setup Checklist issue, to add a contribution the
+    template doesn't credit, so its PR has something to add.
+    """
+    step("Checking All Contributors")
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "pull", cwd=dest)
+    rc = json.loads(Path(dest, ".all-contributorsrc").read_text(encoding="utf-8"))
+    credited = next(
+        (c for c in rc.get("contributors") or [] if c.get("login") == login), {}
+    )
+    check(
+        failures,
+        "All Contributors credits the author for code, maintenance, docs, infra, tests",
+        set(credited.get("contributions") or []) == AUTHOR_CONTRIBUTIONS,
+        f"{login}'s contributions: {credited.get('contributions')}",
+    )
+    readme = Path(dest, "README.md").read_text(encoding="utf-8")
+    contributors = readme.partition("ALL-CONTRIBUTORS-LIST:START")[2]
+    check(
+        failures,
+        "README.md's Contributors section credits the author",
+        f"https://github.com/{login}" in contributors,
+        "the Contributors section doesn't link the author",
+    )
+    issue = gh_value(
+        "issue", "list", "--repo", repo,
+        "--search", "Template Setup Checklist in:title",
+        "--json", "number", "--jq", ".[0].number // \"\"",
+    )  # fmt: skip
+    if not issue:
+        check(failures, "the Template Setup Checklist issue exists", False)
+        return
+    run(
+        "gh", "issue", "comment", issue, "--repo", repo,
+        "--body", f"@all-contributors please add @{login} for ideas",
+    )  # fmt: skip
+
+    def ideas_pr(prs: list[dict]) -> bool:
+        return any("ideas" in p["title"].lower() for p in prs)
+
+    prs = poll(lambda: app_prs(repo, "allcontributors"), ideas_pr, timeout=600)
+    check(
+        failures,
+        "the All Contributors bot opens a PR for a comment",
+        ideas_pr(prs),
+        f"its open PRs: {[p['title'] for p in prs]}",
     )
 
 
@@ -1056,7 +1625,9 @@ def check_bad_title_blocks_merge(repo: str, dest: str, failures: list[str]) -> N
     )
     run("git", "add", "-A", cwd=dest)
     title = "this title is not a conventional commit"
-    run("git", "commit", "-m", title, cwd=dest)
+    # Deliberately bad: the clone's prek hooks would reject it locally, and it has to
+    # reach the server-side check this tests.
+    run("git", "commit", "--no-verify", "-m", title, cwd=dest)
     run("git", "push", "-u", "origin", branch, cwd=dest)
     pr_url = gh_value(
         "pr",
@@ -1089,7 +1660,9 @@ def check_failing_tests_block_merge(repo: str, dest: str, failures: list[str]) -
     )
     run("git", "add", "-A", cwd=dest)
     title = "test: deliberately failing test for integration test"
-    run("git", "commit", "-m", title, cwd=dest)
+    # Deliberately bad: the clone's prek hooks would reject it locally, and it has to
+    # reach the server-side check this tests.
+    run("git", "commit", "--no-verify", "-m", title, cwd=dest)
     run("git", "push", "-u", "origin", branch, cwd=dest)
     pr_url = gh_value(
         "pr",
@@ -1300,6 +1873,97 @@ def check_release_flow(repo: str, dest: str, failures: list[str]) -> None:
         )
 
 
+def check_setup_links_and_images(
+    repo: str, dest: str, source: str, failures: list[str]
+) -> None:
+    """Check the setup checklist issue's links open and README.md's images load.
+
+    Whether each checklist item applies, and how the badges look, stay in the runbook.
+    """
+    step("Checking the setup checklist's links and README.md's images")
+    body = gh_value(
+        "issue", "list", "--repo", repo,
+        "--search", "Template Setup Checklist in:title",
+        "--json", "body", "--jq", ".[0].body // \"\"",
+        echo=False,
+    )  # fmt: skip
+    urls = links(body)
+    problems = broken_links(urls, template_docs_root(source))
+    check(
+        failures,
+        "every link in the setup checklist opens",
+        bool(urls) and not problems,
+        f"links: {urls}; broken: {problems}",
+    )
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "pull", cwd=dest)
+    problems = broken_images(Path(dest, "README.md"))
+    check(
+        failures,
+        "every image in README.md loads",
+        not problems,
+        f"broken: {problems}",
+    )
+
+
+def check_docs_publish(repo: str, dest: str, failures: list[str]) -> None:
+    """Merge a docs change, then check the Pages site's dev version and versions.
+
+    Runs after check_release_flow(), whose release deployed the `latest` alias and
+    made it the site's default.
+    """
+    step("Checking a docs change publishes to the GitHub Pages docs site")
+    before = latest_run_id(repo, "docs-auto-zensical.yml", event="push")
+    open_pr_wait_and_merge(
+        repo,
+        dest,
+        DOCS_CHANGE_BRANCH,
+        "docs: integration test docs change",
+        edit=add_docs_change,
+    )
+    run_id = wait_for_new_run(
+        repo, "docs-auto-zensical.yml", before, event="push", timeout=180
+    )
+    conclusion = wait_for_run(repo, run_id)
+    check(
+        failures,
+        "a docs merge deploys the docs site",
+        conclusion == "success",
+        conclusion,
+    )
+    site = gh_value("api", f"repos/{repo}/pages", "-q", ".html_url").rstrip("/") + "/"
+    check(
+        failures,
+        "the site's dev version shows the docs change",
+        DOCS_CHANGE_TEXT in fetch_until(f"{site}dev/", DOCS_CHANGE_TEXT),
+        f"{site}dev/ doesn't contain {DOCS_CHANGE_TEXT!r}",
+    )
+    releases = sorted(
+        (tag for tag in list_tags(repo) if re.fullmatch(r"v\d+\.\d+\.\d+", tag)),
+        key=lambda tag: tuple(int(part) for part in tag[1:].split(".")),
+    )
+    try:
+        versions = json.loads(fetch_text(f"{site}versions.json") or "[]")
+    except json.JSONDecodeError:
+        versions = []
+    latest = next(
+        (v.get("version") for v in versions if "latest" in (v.get("aliases") or [])),
+        None,
+    )
+    check(
+        failures,
+        "the version selector's latest is the newest release",
+        bool(releases) and latest == releases[-1],
+        f"latest is {latest!r}; releases: {releases}",
+    )
+    check(
+        failures,
+        "the site root serves latest",
+        "latest/" in fetch_text(site),
+        f"{site} doesn't redirect to latest/",
+    )
+
+
 def check_prerelease_flow(repo: str, dest: str, failures: list[str]) -> None:
     """Exercise Prepare Release PR's prerelease runs; a label, a dup, a new label."""
     step("Checking Release (Auto): Prepare Release PR's prerelease runs")
@@ -1365,6 +2029,224 @@ def check_prerelease_flow(repo: str, dest: str, failures: list[str]) -> None:
     )
 
 
+PREPARE_WORKFLOW = "release-auto-preparereleasepr.yml"
+PUBLISH_WORKFLOW = "release-auto-publishrelease.yml"
+DOCS_WORKFLOW = "docs-auto-zensical.yml"
+
+
+def release_pr(repo: str, head: str) -> dict | None:
+    """Return the open release PR from `head`, such as knope/release-0.x, if any.
+
+    Returns:
+        The PR's number and title, or None if none is open.
+
+    """
+    prs = json.loads(
+        gh_value(
+            "pr", "list", "--repo", repo, "--head", head, "--state", "open",
+            "--json", "number,title",
+        )
+        or "[]"
+    )  # fmt: skip
+    return prs[0] if prs else None
+
+
+def push_run(repo: str, branch: str, push: Callable[[], object]) -> tuple[int, str]:
+    """Push to `branch` with `push`, then wait for the Prepare Release PR run it starts.
+
+    Returns:
+        The run's ID and conclusion.
+
+    """
+    before = latest_run_id(repo, PREPARE_WORKFLOW, event="push", branch=branch)
+    push()
+    run_id = wait_for_new_run(
+        repo, PREPARE_WORKFLOW, before, event="push", branch=branch
+    )
+    return run_id, wait_for_run(repo, run_id)
+
+
+def merge_release_pr(repo: str, head: str, failures: list[str], what: str) -> set[str]:
+    """Merge the open release PR from `head`, then wait for its Publish Release run.
+
+    Returns:
+        The tags the release created.
+
+    """
+    pr = release_pr(repo, head)
+    check(failures, f"{what}: a release PR is open from {head}", pr is not None)
+    if pr is None:
+        return set()
+    before_tags = list_tags(repo)
+    before = latest_run_id(repo, PUBLISH_WORKFLOW, event="pull_request")
+    approve_pending_run(repo, head)
+    wait_for_pr_checks(repo, str(pr["number"]))
+    merge_pr(repo, str(pr["number"]))
+    run_id = wait_for_new_run(repo, PUBLISH_WORKFLOW, before, event="pull_request")
+    conclusion = wait_for_run(repo, run_id)
+    check(
+        failures,
+        f"{what}: merging the release PR publishes successfully",
+        conclusion == "success",
+        conclusion,
+    )
+    return list_tags(repo) - before_tags
+
+
+def check_release_line_flow(repo: str, dest: str, failures: list[str]) -> None:
+    """Release a fix from a maintenance line after main reaches 1.0.0.
+
+    Runs after check_prerelease_flow(), which leaves a 0.x release and an unreleased
+    fix on main. Also checks that a line refuses a breaking change and that a misnamed
+    `release/*` branch fails.
+    """
+    step("Checking a maintenance line's release flow")
+    line_tag = newest_stable_tag(dest, 0)
+    check(failures, "Repo A has a 0.x release to start a line from", bool(line_tag))
+    if not line_tag:
+        return
+
+    _, conclusion = push_run(repo, OLD_LINE, lambda: start_release_line(dest, 0))
+    check(
+        failures,
+        f"pushing {OLD_LINE} runs Prepare Release PR successfully",
+        conclusion == "success",
+        conclusion,
+    )
+    check(
+        failures,
+        f"a new {OLD_LINE} opens no release PR",
+        release_pr(repo, "knope/release-0.x") is None,
+    )
+
+    # main to 1.0.0, so the line has a newer major to stay out of the way of.
+    _, conclusion = push_run(
+        repo,
+        "main",
+        lambda: open_pr_wait_and_merge(
+            repo,
+            dest,
+            "integration-test/pin-1.0.0",
+            "chore: pin the next release to 1.0.0",
+            edit=pin_release("1.0.0"),
+        ),
+    )
+    title = (release_pr(repo, "knope/release") or {}).get("title", "")
+    check(
+        failures,
+        "pinning 1.0.0 makes main's release PR propose it",
+        conclusion == "success" and title.endswith("prepare release 1.0.0"),
+        f"{conclusion}; {title!r}",
+    )
+    new_tags = merge_release_pr(repo, "knope/release", failures, "main")
+    check(failures, "main releases v1.0.0", "v1.0.0" in new_tags, f"{new_tags}")
+    if "v1.0.0" not in new_tags:
+        return
+
+    expected = next_patch(line_tag)
+    _, conclusion = push_run(
+        repo,
+        OLD_LINE,
+        lambda: open_pr_wait_and_merge(
+            repo,
+            dest,
+            "integration-test/line-fix",
+            "fix: integration test maintenance line fix",
+            "INTEGRATION_TEST_LINE_FIX.md",
+            base=OLD_LINE,
+        ),
+    )
+    title = (release_pr(repo, "knope/release-0.x") or {}).get("title", "")
+    check(
+        failures,
+        f"a fix on {OLD_LINE} opens a release PR for {expected}, not 1.0.1",
+        conclusion == "success" and title.endswith(f"prepare release {expected}"),
+        f"{conclusion}; {title!r}",
+    )
+    docs_before = latest_run_id(
+        repo, DOCS_WORKFLOW, event="workflow_dispatch", branch=OLD_LINE
+    )
+    new_tags = merge_release_pr(repo, "knope/release-0.x", failures, OLD_LINE)
+    tag = f"v{expected}"
+    check(failures, f"{OLD_LINE} releases {tag}", tag in new_tags, f"{new_tags}")
+    if tag in new_tags:
+        check(
+            failures,
+            f"{tag} tags a commit on {OLD_LINE}, not on main",
+            tag_on_branch(dest, tag, OLD_LINE) and not tag_on_branch(dest, tag, "main"),
+        )
+    latest = gh_value(
+        "release", "view", "--repo", repo, "--json", "tagName", "-q", ".tagName"
+    )
+    check(
+        failures,
+        "GitHub's Latest release stays v1.0.0",
+        latest == "v1.0.0",
+        f"Latest is {latest!r}",
+    )
+    docs_run = wait_for_new_run(
+        repo, DOCS_WORKFLOW, docs_before, event="workflow_dispatch", branch=OLD_LINE
+    )
+    conclusion = wait_for_run(repo, docs_run)
+    check(
+        failures,
+        f"{OLD_LINE}'s release deploys its docs",
+        conclusion == "success",
+        conclusion,
+    )
+    site = gh_value("api", f"repos/{repo}/pages", "-q", ".html_url").rstrip("/") + "/"
+    try:
+        versions = json.loads(fetch_until(f"{site}versions.json", tag) or "[]")
+    except json.JSONDecodeError:
+        versions = []
+    aliases = {v.get("version"): v.get("aliases") or [] for v in versions}
+    check(
+        failures,
+        f"{tag}'s docs take the 0.x alias, and latest stays on v1.0.0",
+        "0.x" in aliases.get(tag, []) and "latest" in aliases.get("v1.0.0", []),
+        f"versions: {aliases}",
+    )
+
+    _, conclusion = push_run(repo, NEW_LINE, lambda: start_release_line(dest, 1))
+    check(
+        failures,
+        f"pushing {NEW_LINE} runs Prepare Release PR successfully",
+        conclusion == "success",
+        conclusion,
+    )
+    run_id, conclusion = push_run(
+        repo,
+        NEW_LINE,
+        lambda: open_pr_wait_and_merge(
+            repo,
+            dest,
+            "integration-test/line-breaking",
+            "feat!: integration test breaking change",
+            "INTEGRATION_TEST_LINE_BREAKING.md",
+            base=NEW_LINE,
+        ),
+    )
+    check(
+        failures,
+        f"a breaking change on {NEW_LINE} fails its release run",
+        conclusion == "failure"
+        and "releases only 1.x versions"
+        in step_log(repo, run_id, "Prepare Release PR"),
+        conclusion,
+    )
+
+    run_id, conclusion = push_run(
+        repo, MISNAMED_LINE, lambda: push_branch_at(dest, MISNAMED_LINE, "origin/main")
+    )
+    check(
+        failures,
+        f"a misnamed {MISNAMED_LINE} fails its release run",
+        conclusion == "failure"
+        and "Name a maintenance branch" in step_log(repo, run_id, "Prepare Release PR"),
+        conclusion,
+    )
+
+
 def check_post_update(repo: str, dest: str, failures: list[str]) -> None:
     """Verify Repo B's state after a human has updated it to HEAD.
 
@@ -1412,31 +2294,21 @@ def check_post_update(repo: str, dest: str, failures: list[str]) -> None:
         settings_homepage(dest),
         failures,
         zensical_ghpages=publishes_to_ghpages(dest),
+        dependabot_alerts=turns_on_dependabot_alerts(dest),
+        topics=settings_topics(dest),
     )
-    branch = "integration-test/post-update-check"
-    run("git", "switch", "-c", branch, cwd=dest)
-    Path(dest, "INTEGRATION_TEST_POST_UPDATE.md").write_text(
-        SCRATCH_FILE_CONTENT, newline="\n"
-    )
-    run("git", "add", "-A", cwd=dest)
-    title = "chore: integration test post-update check"
-    run("git", "commit", "-m", title, cwd=dest)
-    run("git", "push", "-u", "origin", branch, cwd=dest)
-    pr_url = gh_value(
-        "pr",
-        "create",
-        "--repo",
-        repo,
-        "--head",
-        branch,
-        "--base",
-        "main",
-        "--title",
-        title,
-        "--body",
-        "Integration test: confirms PR Validation still works after `copier update`.",
-    )
-    pr_number = pr_url.rstrip("/").rsplit("/", 1)[-1]
+    push_post_update_branch(dest)
+    # A run that stopped partway can leave the branch's PR open; reuse it.
+    pr_number = gh_value(
+        "pr", "list", "--repo", repo, "--head", POST_UPDATE_BRANCH,
+        "--state", "open", "--json", "number", "--jq", ".[].number",
+    ).partition("\n")[0]  # fmt: skip
+    if not pr_number:
+        pr_url = gh_value(
+            "pr", "create", "--repo", repo, "--head", POST_UPDATE_BRANCH,
+            "--base", "main", "--title", POST_UPDATE_TITLE, "--body", POST_UPDATE_BODY,
+        )  # fmt: skip
+        pr_number = pr_url.rstrip("/").rsplit("/", 1)[-1]
     rollup: list[dict] = []
     for _ in range(24):
         rollup = json.loads(
@@ -1638,6 +2510,7 @@ def main() -> None:
     login = gh_value("api", "user", "--jq", ".login")
     owner = args.owner or login
     timestamp = int(time.time())
+    commit = source_head(args.source)
 
     heading(
         "Repo A: a fresh copy at HEAD "
@@ -1646,10 +2519,10 @@ def main() -> None:
     repo_a_name = f"{args.repo_prefix}-integration-test-{timestamp}-a"
     dest_a = local_clone_dir(repo_a_name)
     repo_a = f"{owner}/{repo_a_name}"
-    step(f"Creating {repo_a} at HEAD")
+    step(f"Creating {repo_a} at HEAD ({commit[:7]})")
     create(
         args.source,
-        "HEAD",
+        commit,
         repo_a_name,
         dest_a,
         owner,
@@ -1674,15 +2547,22 @@ def main() -> None:
         edit=prepare_repo_a(args.source),
     )
     check_coverage_upload(repo_a, setup_run, failures_a)
+    check_setup_links_and_images(repo_a, dest_a, args.source, failures_a)
     check_copier_update_check(repo_a, failures_a, expect_update_available=False)
-    check_noop_update(dest_a, "HEAD", failures_a)
+    check_noop_update(dest_a, commit, failures_a)
     check_bad_title_blocks_merge(repo_a, dest_a, failures_a)
     check_failing_tests_block_merge(repo_a, dest_a, failures_a)
     check_release_flow(repo_a, dest_a, failures_a)
+    check_docs_publish(repo_a, dest_a, failures_a)
     # Run last: a GitHub Pages repo's homepage link in README.md returns 404 until the
     # first Pages deployment propagates, which it has by this point.
     check_repo_health_check(repo_a, failures_a)
+    check_abandoned_dependencies(repo_a, failures_a)
+    check_broken_link_fails(repo_a, dest_a, failures_a)
     check_prerelease_flow(repo_a, dest_a, failures_a)
+    check_release_line_flow(repo_a, dest_a, failures_a)
+    check_renovate_app(repo_a, failures_a)
+    check_all_contributors(repo_a, dest_a, login, failures_a)
 
     old_ref = latest_stable_tag(args.source)
     heading(

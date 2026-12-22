@@ -12,7 +12,7 @@
 1. Create the project, replacing the path at the end with where it should go:
 
     ```bash
-    mise x "--" copier copy --trust https://github.com/postmodern-templates/helm-chart-template ~/local-repo-path-here
+    mise x "--" copier copy --trust https://github.com/postmodern-templates/helm-chart-template $HOME/local-repo-path-here
     ```
 
 See [Template Questions](../reference/template-questions.md) for what each prompt controls.
@@ -32,6 +32,7 @@ What's left to do depends on your `repo_setup_actions` answer and your platform.
         - Applied `.github/settings.yml` with gh-settings: the repo settings, labels, branch
           protection ruleset, permission for workflows to open pull requests, and GitHub
           Pages, if `zensical_target` is `GitHub Pages`
+        - Turned on Dependabot alerts, which Renovate reads to open vulnerability fix PRs
         - Enabled CodeQL code scanning and private vulnerability reporting, if the repo is public
         - Opened a **Template Setup Checklist** issue
 
@@ -71,6 +72,7 @@ What's left to do depends on your `repo_setup_actions` answer and your platform.
     - Applied `.github/settings.yml` with gh-settings: the repo settings, labels, branch
       protection ruleset, permission for workflows to open pull requests, and GitHub Pages,
       if `zensical_target` is `GitHub Pages`
+    - Turned on Dependabot alerts, which Renovate reads to open vulnerability fix PRs
     - Enabled CodeQL code scanning and private vulnerability reporting, if the repo is public
     - Opened a **Template Setup Checklist** issue
 

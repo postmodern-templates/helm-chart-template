@@ -57,7 +57,13 @@ applies to all combinations or is gated to the ones it belongs to:
 
 - **`developer_platform`** (`GitHub` / `Azure DevOps`): most capabilities exist on both
   platforms. A GitHub Actions workflow has an Azure Pipelines counterpart, a GitHub secret has
-  a pipeline variable, and so on. `using_github` and `using_azdo` gate the differences.
+  a pipeline variable, and so on. `covers_github` and `covers_azdo` gate the differences.
+  Each is true for a project on that platform and for every template, since a template
+  carries both platforms' files for its projects to choose from. A template whose projects
+  are always on GitHub answers no to
+  [`template_offers_azdo`](../reference/template-questions.md#template_offers_azdo-yes-no):
+  its `copier.yml` stops asking `developer_platform`, and `copy-template-files` folds these
+  gates, and the Azure DevOps files, out of its `template/`.
 - **`project_type`** (`Template` / `Standard`): `is_template` gates what only a Copier template
   needs (the `template/` subtree, the integration test scripts, this page), and `is_standard`
   is its complement. Whether your template keeps this axis is the decision above.
@@ -77,8 +83,18 @@ as a new tool that also needs a secret and a CI check, works through several in 
 ### Adding a new versioned dependency or tool
 
 Follow [Adding a Dependency or Tool](development.md#adding-a-dependency-or-tool). It covers the
-`renovate:` comments that pins under `template/` need, and how to check that Renovate detects
-them.
+`renovate:` comments that pins under `template/` need, how to check that Renovate detects
+them, and listing them in the `renovate_parent_dependencies` rule, so your own projects leave
+them to your template's updates.
+
+### Linting your projects' Python
+
+This template lints and formats Python with Ruff only in Template projects, for their scripts
+and tests. If your projects are Python code, change the default of `using_ruff` in your
+`copier.yml` to `true`. Every project then gets the Ruff pin in `mise.toml`, the `ruff check`
+and `ruff format` prek hooks, `.config/ruff.toml`, and the VS Code extension. The hooks pass
+`--config .config/ruff.toml`, so Ruff ignores a `[tool.ruff]` table in a project's
+`pyproject.toml`; set the rules your projects get in your `template/` copy of that file.
 
 ### Adding a new Copier question
 

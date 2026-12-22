@@ -20,16 +20,14 @@ Personal Access Token: CI runs as each platform's built-in identity (`GITHUB_TOK
 
 ## Secrets
 
-Once you have each value below, run `mise run provision-secrets`. It prompts for each one
-through the platform's CLI (`gh secret set` / `az pipelines variable create`), masked as you
-type and never passed as a command-line argument. Rerun it any time, for example to rotate a
-value.
+CI reads each secret below. Store them as [Secret Management](../secret-management/index.md)
+describes.
 
 ### APPRISE_URL
 
-The Copier update check on both platforms needs a secret or variable named **APPRISE_URL**.
-On Azure DevOps, that check is a job in the Monthly Maintenance pipeline, whose Renovate job
-also notifies when it opens PRs; the docs pipeline needs it too, since it merges its own PR and
+With `template_update_alerts`, the Copier update check on both platforms needs a secret or
+variable named **APPRISE_URL**. On Azure DevOps, the Monthly Maintenance pipeline's Renovate job
+needs it either way, to notify when it opens PRs; the docs pipeline needs it too, since it merges its own PR and
 notifies when that succeeds or PR validation fails.
 It's an [Apprise](https://github.com/caronc/apprise) URL for wherever the notifications should go:
 email, Slack, Discord, ntfy, Pushover, or one of 80+ other services. Apprise's docs give each
@@ -43,16 +41,8 @@ one. Every pipeline uses it when it's set: mise downloads tools from github.com,
 Health Check job checks github.com links, and Microsoft-hosted agents share github.com's
 unauthenticated rate limit by IP, so a run without a token can fail on a 403. Create a
 [personal access token](https://github.com/settings/tokens) with **no scopes** on any GitHub
-account, then add it to each pipeline (`mise run provision-secrets` does this, asking for the
-value once per pipeline):
-
-```bash
-az pipelines variable create --name GITHUB_COM_TOKEN --pipeline-name "[<repo>] <pipeline>" --secret true
-```
-
-Run that for each of the four pipelines: Maint (Auto) - Monthly Maintenance, Docs (Auto) -
-Zensical Build & Commit, Release (Auto) - Prepare & Publish Release, and Test (Auto) - PR
-Validation.
+account, then store it. With Azure Key
+Vault, it's required: every pipeline reads it from the vault, and fails without it.
 
 ### CODECOV_TOKEN
 

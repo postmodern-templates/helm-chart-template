@@ -60,6 +60,17 @@ Contributions and bug reports are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md
 <!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
 <!-- prettier-ignore-start -->
 <!-- markdownlint-disable -->
+{%- if not project_initialized and using_github %}
+{#- Escapes the name as @all-contributors/cli does, so the bot's next run leaves the row as is. #}
+{%- set contributor_name = author_name | replace('|', '&#124;') | replace('"', '&quot;') %}
+<table>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/{{ github_username }}"><img src="https://avatars.githubusercontent.com/{{ github_username }}?v=4&size=100" width="100px" height="100px" alt="{{ contributor_name }}"/><br /><sub><b>{{ contributor_name }}</b></sub></a><br /><a href="https://github.com/{{ github_repo_owner }}/{{ repo_name }}/commits?author={{ github_username }}" title="Code">💻</a> <a href="#maintenance-{{ github_username }}" title="Maintenance">🚧</a> <a href="https://github.com/{{ github_repo_owner }}/{{ repo_name }}/commits?author={{ github_username }}" title="Documentation">📖</a> <a href="#infra-{{ github_username }}" title="Infrastructure (Hosting, Build-Tools, etc)">🚇</a> <a href="https://github.com/{{ github_repo_owner }}/{{ repo_name }}/commits?author={{ github_username }}" title="Tests">⚠️</a></td>
+    </tr>
+  </tbody>
+</table>
+{%- endif %}
 
 <!-- markdownlint-restore -->
 <!-- prettier-ignore-end -->

@@ -1,0 +1,179 @@
+"""Start a maintenance line: push release/<major>.x at that major's newest release.
+
+Run it with `mise run start-release-line <major>`. It branches from the newest
+`v<major>.Y.Z` tag on the remote, so the line starts exactly where that major's last
+release left off, and pushes the branch without touching your checkout.
+{%- if using_azdo %}
+
+On Azure DevOps it also makes sure PR Validation and the bypass permission cover every
+`release/*` branch, as they do main. It adds them for the first line only; later lines
+reuse them. That needs `az login` and the azure-devops extension.
+{%- endif %}
+
+See the Branching docs page's Maintenance Lines section.
+"""
+
+{% if using_azdo -%}
+import json
+{% endif -%}
+import os
+import re
+import shutil
+
+# S404: drives real CLI tools below; no untrusted input, no shell=True.
+import subprocess  # noqa: S404
+import sys
+{%- if using_azdo %}
+
+REPO_NAME = "{{ repo_name }}"
+AZDO_ORG_URL = "https://dev.azure.com/{{ azdo_org }}/"
+AZDO_PROJECT = "{{ azdo_project }}"
+PR_VALIDATION = f"[{REPO_NAME}] Test (Auto) - PR Validation"
+# The Git Repositories security namespace, and its PullRequestBypassPolicy bit.
+GIT_NAMESPACE = "2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87"
+BYPASS_POLICY_BIT = "32768"
+{%- endif %}
+
+
+def run(*args: str) -> str:
+    """Run a command and return its stripped output, exiting with its error if it fails.
+
+    Returns:
+        The command's standard output.
+
+    """
+    # which() finds .cmd wrappers, such as az's on Windows, that subprocess can't.
+    executable = shutil.which(args[0]) or args[0]
+    result = subprocess.run(  # noqa: S603
+        [executable, *args[1:]], capture_output=True, text=True, check=False
+    )
+    if result.returncode:
+        sys.exit(f"{' '.join(args)} failed:\n{result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def newest_release(major: int) -> str:
+    """Return the newest stable tag of `major` on the remote.
+
+    Returns:
+        The tag, such as v1.4.2.
+
+    """
+    run("git", "fetch", "--quiet", "--tags", "origin")
+    tags = [
+        tag
+        for tag in run("git", "tag", "--list", f"v{major}.*").split()
+        if re.fullmatch(r"v\d+\.\d+\.\d+", tag)
+    ]
+    if not tags:
+        sys.exit(f"There's no v{major}.Y.Z release to start release/{major}.x from.")
+    return max(tags, key=lambda tag: tuple(int(part) for part in tag[1:].split(".")))
+{%- if using_azdo %}
+
+
+def az(*args: str, project: bool = True) -> str:
+    """Run an az command against this repo's organization, and project if `project`.
+
+    Returns:
+        The command's standard output.
+
+    """
+    scope = ["--org", AZDO_ORG_URL] + (["--project", AZDO_PROJECT] if project else [])
+    return run("az", *args, *scope)
+
+
+def git_acl_token(project_id: str, repo_id: str, ref: str) -> str:
+    """Return Azure DevOps's Git ACL token for a ref, such as refs/heads/release.
+
+    Each path segment after refs/heads/ is hex-encoded as UTF-16LE.
+
+    Returns:
+        The token.
+
+    """
+    segments = ref.removeprefix("refs/heads/").split("/")
+    encoded = "/".join(segment.encode("utf-16-le").hex() for segment in segments)
+    return f"repoV2/{project_id}/{repo_id}/refs/heads/{encoded}"
+
+
+def protect_release_branches() -> None:
+    """Make PR Validation and the bypass permission cover every release/* branch.
+
+    A prefix policy on refs/heads/release/ covers every later line too, and a
+    permission on refs/heads/release applies to every branch under it.
+    """
+    repo_id = az(
+        "repos", "show", "--repository", REPO_NAME, "--query", "id", "-o", "tsv"
+    )
+    # Listing by --repository-id returns only repository-wide policies, never one
+    # scoped to a branch, so list the project's policies and match the repo here.
+    policies = json.loads(az("repos", "policy", "list"))
+    covered = any(
+        policy["type"]["displayName"] == "Build"
+        and any(
+            scope.get("repositoryId") == repo_id
+            and scope.get("refName") == "refs/heads/release/"
+            and scope.get("matchKind", "").lower() == "prefix"
+            for scope in policy["settings"].get("scope", [])
+        )
+        for policy in policies
+    )
+    if covered:
+        print("PR Validation already covers release/* branches.")
+    else:
+        pipeline_id = az(
+            "pipelines", "show", "--name", PR_VALIDATION, "--query", "id", "-o", "tsv"
+        )
+        az(
+            "repos", "policy", "build", "create",
+            "--blocking", "true",
+            "--enabled", "true",
+            "--branch", "refs/heads/release/",
+            "--branch-match-type", "prefix",
+            "--build-definition-id", pipeline_id,
+            "--display-name", "PR Validation",
+            "--manual-queue-only", "false",
+            "--queue-on-source-update-only", "false",
+            "--valid-duration", "0",
+            "--repository-id", repo_id,
+        )  # fmt: skip
+        print("Added PR Validation as a required policy on release/* branches.")
+    project_id = az("devops", "project", "show", "--query", "id", "-o", "tsv")
+    groups = json.loads(az("devops", "security", "group", "list", "-o", "json"))
+    descriptor = next(
+        group["descriptor"]
+        for group in groups["graphGroups"]
+        if group["displayName"] == "Project Administrators"
+    )
+    az(
+        "devops", "security", "permission", "update",
+        "--namespace-id", GIT_NAMESPACE,
+        "--subject", descriptor,
+        "--token", git_acl_token(project_id, repo_id, "refs/heads/release"),
+        "--allow-bit", BYPASS_POLICY_BIT,
+        project=False,
+    )  # fmt: skip
+{%- endif %}
+
+
+def main() -> None:
+    """Push release/<major>.x at the newest release of the major given."""
+    value = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("usage_major", "")
+    if not value.isdigit():
+        sys.exit("Give the major version to maintain, such as 1.")
+    major = int(value)
+    branch = f"release/{major}.x"
+    if run("git", "ls-remote", "--heads", "origin", f"refs/heads/{branch}"):
+        sys.exit(f"{branch} already exists on the remote.")
+    tag = newest_release(major)
+    # Concatenated, not an f-string: Jinja would read the f-string's doubled braces.
+    commit = run("git", "rev-parse", tag + "^{commit}")
+{%- if using_azdo %}
+    protect_release_branches()
+{%- endif %}
+    run("git", "push", "--quiet", "origin", f"{commit}:refs/heads/{branch}")
+    print(f"Pushed {branch} at {tag}. Backport fixes to it with pull requests.")
+
+
+if __name__ == "__main__":
+    main()

@@ -111,7 +111,10 @@ def test_helm_tasks_pass_only_known_flags(template_source, tmp_path: Path, answe
     tasks = tomllib.loads((dest / "mise.toml").read_text(encoding="utf-8"))["tasks"]
     script = (dest / "scripts" / "integration_test_helm.py").read_text(encoding="utf-8")
     names = [name for name in tasks if name.startswith("integration-test-helm-")]
-    assert len(names) == 4  # noqa: S101
+    # A template whose projects are always on GitHub leaves out the Azure DevOps pair,
+    # along with the Azure DevOps integration test.
+    covers_azdo = (dest / "scripts" / "integration_test_azdo.py").is_file()
+    assert len(names) == (4 if covers_azdo else 2)  # noqa: S101
     for name in names:
         for flag in re.findall(r"(?<!\S)--[a-z-]+", tasks[name]["run"]):
             assert f'"{flag}"' in script, f"{name} passes unknown {flag}"  # noqa: S101

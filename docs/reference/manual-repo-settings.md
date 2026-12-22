@@ -11,11 +11,13 @@
     in the GitHub UI as described here. `.github/settings.yml` holds the exact values; where this
     page and the file differ, the file is right.
 
-    ### Description and Homepage
+    ### Description, Homepage, and Topics
 
     On the repo's main page, edit **About** (the gear icon) and set the description to your
     `project_description` answer. For a public repo publishing docs to GitHub Pages, also set the
-    website to the docs site (`https://<owner>.github.io/<repo>/`).
+    website to the docs site (`https://<owner>.github.io/<repo>/`). For a Template project, add the
+    topics `ci-cd`, `copier-template`, and `template`, which mark it as a Copier template in
+    GitHub's topic search.
 
     ### Labels
 
@@ -82,9 +84,16 @@
     ### Settings Repo Setup Applies
 
     gh-settings can't manage these, so `.github/settings.yml` doesn't cover them, and with
-    `repo_setup_actions: None` the copy doesn't apply them. If the repo is public, enable
-    CodeQL's default setup and private vulnerability reporting under **Settings > Advanced
-    Security**.
+    `repo_setup_actions: None` the copy doesn't apply them. Under **Settings > Advanced
+    Security**, enable **Dependabot alerts**, which Renovate reads to open vulnerability fix PRs.
+    Leave **Dependabot security updates** off, since Renovate already opens those fixes. If the
+    repo is public, also enable CodeQL's default setup and private vulnerability reporting there.
+
+    ### Settings Only the UI Applies
+
+    Neither gh-settings nor GitHub's API can set these, so every project, however it was set up,
+    sets them by hand. In **Settings > Advanced Security > Dependabot**, turn on **Malware
+    alerts**, so GitHub warns when a dependency is a known malicious package.
 
 === "Azure DevOps"
 
@@ -96,13 +105,13 @@
     Push the generated files to `main` first, since Azure DevOps reads each pipeline's YAML from
     the repo. Then, under **Pipelines > New pipeline** (**Azure Repos Git**, this repo, **Existing
     Azure Pipelines YAML file**), create each pipeline below with exactly this name, replacing
-    `<repo>` with your repo's name. Other automation, such as `mise run provision-secrets`, finds
-    pipelines by name:
+    `<repo>` with your repo's name. Other automation, such as `mise run migrate-azdo-pipeline-names`,
+    finds pipelines by name:
 
     | Name | YAML file |
     | --- | --- |
     | `[<repo>] Maint (Auto) - Monthly Maintenance` | `.azurepipelines/maint-auto-monthlymaintenance.yml` |
-    | `[<repo>] Docs (Auto) - Zensical Build & Commit` | `.azurepipelines/docs-auto-zensicalcommit.yml` |
+    | `[<repo>] Docs (Auto) - Zensical Build & Commit` (not with `zensical_target: None`) | `.azurepipelines/docs-auto-zensicalcommit.yml` |
     | `[<repo>] Test (Auto) - PR Validation` | `.azurepipelines/test-auto-prvalidation.yml` |
     | `[<repo>] Release (Auto) - Prepare & Publish Release` | `.azurepipelines/release-auto-release.yml` |
 
@@ -113,9 +122,7 @@
     each row:
 
     ```bash
-    az pipelines create --name "<name>" --repository <repo> --repository-type tfsgit \
-      --branch main --yml-path <yaml file> --skip-first-run true \
-      --org https://dev.azure.com/<org>/ --project "<project>"
+    az pipelines create --name "<name>" --repository <repo> --repository-type tfsgit --branch main --yml-path <yaml file> --skip-first-run true --org https://dev.azure.com/<org>/ --project "<project>"
     ```
 
     Then run **Docs (Auto) - Zensical Build & Commit** and **Release (Auto) - Prepare & Publish

@@ -13,7 +13,7 @@
   "[markdown]": {
     "editor.tabSize": 2
   },
-{%- if is_template or using_azdo %}
+{%- if covers_azdo %}
   "files.associations": {
     "**/.azurepipelines/*.yml": "azure-pipelines"{% if is_template %},
     "**LICENSE*.jinja": "jinja",
@@ -81,7 +81,7 @@
     "#video*",
     // END Ignore allcontributors links
   ],
-{%- if is_template %}
+{%- if using_ruff %}
   "ruff.configuration": "${workspaceFolder}/.config/ruff.toml",{% endif %}
   "typos.config": ".config/typos.toml"
 }

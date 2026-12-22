@@ -13,8 +13,8 @@ Azure DevOps support is best-effort, and differs from GitHub in these ways:
   **Project Administrators** bypass permission that matches GitHub's admin bypass. Unlike
   GitHub's ruleset, it doesn't block force pushes or deleting the default branch. With
   `repo_setup_actions: None`, set it up by hand with [Manual Repo Settings](manual-repo-settings.md).
-- **`zensical_target` is always `docs-site Directory in Repo`.** `GitHub Pages` isn't offered,
-  so there's no release-versioned docs site; see [Features](features.md#documentation).
+- **`zensical_target` is `docs-site Directory in Repo` or `None`.** `GitHub Pages` isn't
+  offered, so there's no release-versioned docs site; see [Features](features.md#documentation).
 - **Renovate runs as a pipeline job, not an app.** The Renovate job in
   `.azurepipelines/maint-auto-monthlymaintenance.yml` runs on a schedule and authenticates with the pipeline's own `$(System.AccessToken)`, not a stored
   secret. It pushes branches and opens PRs as the build service identity, so it needs the same
@@ -28,5 +28,5 @@ Azure DevOps support is best-effort, and differs from GitHub in these ways:
   run. A prerelease is a manual run of the same pipeline (**Pipelines**, select it, **Run**)
   with a prerelease label instead of `none`.
 - **No semantic linter for pipeline YAML.** `ryl` checks `.azurepipelines/*.yml` as YAML, but
-  no standalone tool checks Azure Pipelines schemas the way `actionlint` checks GitHub Actions
+  no standalone tool checks Azure Pipelines schemas the way `jactionlint` checks GitHub Actions
   workflows.

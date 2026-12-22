@@ -7,6 +7,7 @@ along with its own copier.yml.
 """
 
 import json
+import re
 import shutil
 import sys
 import tomllib
@@ -16,12 +17,20 @@ import pytest
 import yaml
 from conftest import (
     IS_LEAF,
+    LINE_RELEASE_TAG,
+    NEXT_MAJOR_TAG,
+    PRERELEASE_TAG,
+    RELEASE_FILES,
+    RELEASE_TAG,
     RENDERABLE_ANSWERS,
+    _answer_text,
+    _azdo_mentions,
+    _folded_template,
     _git_commit_all,
     _git_init_repo,
-    _leaf_template,
     _render,
     _run,
+    rendered_params,
 )
 
 # VS Code parses these specific files as JSONC (comments and trailing commas allowed),
@@ -65,23 +74,28 @@ def _check_structured_files(root: Path) -> list[str]:
     return errors
 
 
-def _check_actionlint(root: Path) -> list[str]:
+def _check_jactionlint(root: Path) -> list[str]:
     workflows = root / ".github" / "workflows"
     if not workflows.is_dir():
         return []
-    # actionlint's zero-arg mode auto-finds .github/workflows by walking up to a git
+    # jactionlint's zero-arg mode auto-finds .github/workflows by walking up to a git
     # repo root, which a bare rendered tmp dir isn't; passing files sidesteps that.
     files = [str(p) for p in workflows.glob("*.yml")] + [
         str(p) for p in workflows.glob("*.yaml")
     ]
-    result = _run(["actionlint", *files], cwd=root)
+    result = _run(["jactionlint", *files], cwd=root)
     if result.returncode != 0:
         return [result.stdout.strip() or result.stderr.strip()]
     return []
 
 
 def _check_tombi(root: Path) -> list[str]:
-    toml_files = list(root.rglob("*.toml"))
+    # mise writes .mise/locks/, which the render's prek.toml excludes from its hooks.
+    toml_files = [
+        p
+        for p in root.rglob("*.toml")
+        if not p.relative_to(root).as_posix().startswith(".mise/locks/")
+    ]
     if not toml_files:
         return []
     files = [str(p) for p in toml_files]
@@ -168,7 +182,7 @@ def _check_all(root: Path, *, zensical: bool = True) -> list[str]:
     """
     errors = []
     errors += [f"[structured-files] {e}" for e in _check_structured_files(root)]
-    errors += [f"[actionlint] {e}" for e in _check_actionlint(root)]
+    errors += [f"[jactionlint] {e}" for e in _check_jactionlint(root)]
     errors += [f"[tombi] {e}" for e in _check_tombi(root)]
     errors += [f"[rumdl] {e}" for e in _check_rumdl(root)]
     errors += [f"[gh-settings] {e}" for e in _check_gh_settings(root)]
@@ -178,14 +192,45 @@ def _check_all(root: Path, *, zensical: bool = True) -> list[str]:
     return errors
 
 
-@pytest.mark.parametrize("answers", RENDERABLE_ANSWERS, ids=lambda a: a["id"])
-def test_render_combination(template_source, tmp_path, answers):
+@pytest.mark.parametrize("answers", rendered_params())
+def test_render_combination(rendered, tmp_path, answers):
     """Render one answer_matrix.py combination and run every structural check on it."""
+    # The docs build writes docs-site/, so it runs on a copy of the shared render.
     dest = tmp_path / "out"
-    _render(template_source, dest, answers)
+    shutil.copytree(rendered, dest)
     errors = _check_all(dest)
     # S101: `assert` is the normal, expected way to fail a pytest test.
     assert not errors, "\n\n".join(errors)  # noqa: S101
+
+
+@pytest.mark.parametrize(
+    "answers", rendered_params(lambda entry: entry["project_visibility"] == "Public")
+)
+def test_author_prestaged_as_contributor(rendered, answers):
+    """Credit the author in `.all-contributorsrc` and the README on a fresh copy.
+
+    The entry holds every type all-contributors-auto-action detects from the author's
+    own PRs and merges, so the action never opens a PR to credit the author piecemeal.
+    """
+    config = json.loads((rendered / ".all-contributorsrc").read_text(encoding="utf-8"))
+    (author,) = config["contributors"]
+    login = answers["github_username"]
+    assert author["login"] == login, author  # noqa: S101
+    assert author["name"] == answers["author_name"], author  # noqa: S101
+    # Each type's title, as the README's Contributors table shows it.
+    expected = {
+        "code": "Code",
+        "doc": "Documentation",
+        "infra": "Infrastructure (Hosting, Build-Tools, etc)",
+        "maintenance": "Maintenance",
+        "test": "Tests",
+    }
+    assert set(author["contributions"]) == expected.keys(), author  # noqa: S101
+
+    readme = (rendered / "README.md").read_text(encoding="utf-8")
+    assert f'<a href="https://github.com/{login}">' in readme  # noqa: S101
+    for title in expected.values():
+        assert f'title="{title}"' in readme, title  # noqa: S101
 
 
 @pytest.mark.parametrize("answers", RENDERABLE_ANSWERS, ids=lambda a: a["id"])
@@ -209,8 +254,19 @@ def test_update_from_last_tag(update_source, tmp_path, answers):
 
     _git_init_repo(dest)
     _git_commit_all(dest, "initial render")
+    # The All Contributors bot owns this file once a project exists, so the author
+    # entry a copy writes must never reach an existing project through an update.
+    contributors_rc = dest / ".all-contributorsrc"
+    rc_before = contributors_rc.read_bytes() if contributors_rc.exists() else None
 
-    real_values = [arg for key in overrides for arg in ("-d", f"{key}={answers[key]}")]
+    # A key only the old copy needs (such as `lifecycle`, which the current template
+    # doesn't ask a project that doesn't release) has no real value to pass back.
+    real_values = [
+        arg
+        for key in overrides
+        if key in answers
+        for arg in ("-d", f"{key}={_answer_text(answers[key])}")
+    ]
     result = _run(
         [
             "copier",
@@ -234,9 +290,16 @@ def test_update_from_last_tag(update_source, tmp_path, answers):
     # A migration that can't do its job warns instead of failing the update.
     warnings = [line for line in output.splitlines() if line.startswith("Warning:")]
     assert not warnings, "\n".join(warnings)  # noqa: S101
-    # The source's HEAD commit is a `feat:`, so the changeset migration writes one.
-    assert list((dest / ".changeset").glob("template-update-*.md")), output  # noqa: S101
-    if answers["lifecycle"] == "Stable":
+    if rc_before is not None:
+        assert contributors_rc.read_bytes() == rc_before  # noqa: S101
+    if not answers.get("releases", True):
+        # The update removed the release tooling the old copy had.
+        leftovers = [path for path in RELEASE_FILES if (dest / path).exists()]
+        assert not leftovers, leftovers  # noqa: S101
+    else:
+        # The source's HEAD commit is a `feat:`, so the changeset migration writes one.
+        assert list((dest / ".changeset").glob("template-update-*.md")), output  # noqa: S101
+    if answers.get("lifecycle") == "Stable":
         # current_knope_version reads the destination's version file, still 0.0.0,
         # so _message_after_update pins the first release to 1.0.0.
         override = json.loads(
@@ -246,6 +309,86 @@ def test_update_from_last_tag(update_source, tmp_path, answers):
 
     errors = _check_all(dest, zensical=False)
     assert not errors, "\n\n".join(errors)  # noqa: S101
+
+
+def test_update_from_prerelease(prerelease_source, tmp_path):
+    """Copy at a prerelease, then update with no `--vcs-ref`, as `copier-update` does.
+
+    Copier skips prerelease tags when it picks the latest version, so the update lands
+    on the release. The changeset migration then lists only the change made after the
+    prerelease: the project already has the one the prerelease shipped.
+    """
+    dest = tmp_path / "out"
+    answers = next(entry for entry in RENDERABLE_ANSWERS if entry.get("releases", True))
+    _render(prerelease_source, dest, answers, vcs_ref=PRERELEASE_TAG)
+    _git_init_repo(dest)
+    _git_commit_all(dest, "initial render")
+
+    result = _run(
+        [
+            "copier",
+            "update",
+            "--trust",
+            "--defaults",
+            "--skip-tasks",
+            "-a",
+            ".config/copier-answers.yml",
+        ],
+        cwd=dest,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, f"copier update failed:\n{output}"  # noqa: S101
+
+    answers_file = (dest / ".config/copier-answers.yml").read_text(encoding="utf-8")
+    assert f"\n_commit: {RELEASE_TAG}\n" in answers_file, answers_file  # noqa: S101
+    changesets = [
+        path.read_text(encoding="utf-8")
+        for path in (dest / ".changeset").glob("template-update-*.md")
+    ]
+    assert len(changesets) == 1, output  # noqa: S101
+    assert "change after the prerelease" in changesets[0], changesets  # noqa: S101
+
+
+def test_update_from_release_line(release_lines_source, tmp_path):
+    """Copy at a maintenance line's release, then update to main's newer major.
+
+    The line's release isn't an ancestor of main's, so the changeset migration
+    counts from the release both share, where the line branched off. The changesets
+    list main's changes since then, less the fix the line already backported, and
+    nothing from before the line.
+    """
+    dest = tmp_path / "out"
+    answers = next(entry for entry in RENDERABLE_ANSWERS if entry.get("releases", True))
+    _render(release_lines_source, dest, answers, vcs_ref=LINE_RELEASE_TAG)
+    _git_init_repo(dest)
+    _git_commit_all(dest, "initial render")
+
+    result = _run(
+        [
+            "copier",
+            "update",
+            "--trust",
+            "--defaults",
+            "--skip-tasks",
+            "-a",
+            ".config/copier-answers.yml",
+        ],
+        cwd=dest,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, f"copier update failed:\n{output}"  # noqa: S101
+
+    answers_file = (dest / ".config/copier-answers.yml").read_text(encoding="utf-8")
+    assert f"\n_commit: {NEXT_MAJOR_TAG}\n" in answers_file, answers_file  # noqa: S101
+    changesets = " ".join(
+        path.read_text(encoding="utf-8")
+        for path in (dest / ".changeset").glob("template-update-*.md")
+    )
+    expected = ("feature only on main", "breaking change on main")
+    unexpected = ("fix backported to the line", "change before the line")
+    problems = [f"missing {text!r}" for text in expected if text not in changesets]
+    problems += [f"has {text!r}" for text in unexpected if text in changesets]
+    assert not problems, f"{problems}\n{changesets}\n{output}"  # noqa: S101
 
 
 def _files(root: Path, skip: tuple[str, ...] = ()) -> dict[str, bytes]:
@@ -258,25 +401,52 @@ def _files(root: Path, skip: tuple[str, ...] = ()) -> dict[str, bytes]:
 
 @pytest.mark.skipif(IS_LEAF, reason="A leaf template's template/ is already folded.")
 @pytest.mark.parametrize(
-    "answers",
-    [entry for entry in RENDERABLE_ANSWERS if entry["project_type"] == "Standard"],
-    ids=lambda a: a["id"],
+    "answers", rendered_params(lambda entry: entry["project_type"] == "Standard")
 )
-def test_leaf_fold_keeps_output(template_source, tmp_path, answers):
+def test_leaf_fold_keeps_output(rendered, template_source, tmp_path, answers):
     """Render a Standard project from a leaf template's folded template/, and compare.
 
     copy-template-files folds the project-type gates out of a leaf template's copy of
-    template/ with fold_leaf_gates.py. A leaf's projects are always Standard, so every
+    template/ with fold_gates.py. A leaf's projects are always Standard, so every
     Standard project must render byte for byte the same from the folded copy.
     """
     folded = tmp_path / "folded"
-    _leaf_template(template_source / "template", folded / "template")
+    _folded_template(template_source / "template", folded / "template", leaf=True)
     shutil.copy2(template_source / "copier.yml", folded / "copier.yml")
-    _render(template_source, tmp_path / "original-out", answers)
     _render(folded, tmp_path / "folded-out", answers)
     # The answers file records each source's own path.
     skip = (".config/copier-answers.yml",)
-    original = _files(tmp_path / "original-out", skip)
+    original = _files(rendered, skip)
+    assert _files(tmp_path / "folded-out", skip) == original  # noqa: S101
+
+
+@pytest.mark.skipif(IS_LEAF, reason="A leaf template's template/ has no fold script.")
+@pytest.mark.parametrize(
+    "answers",
+    rendered_params(
+        lambda entry: (
+            entry["project_type"] == "Standard"
+            and entry.get("developer_platform", "GitHub") == "GitHub"
+        )
+    ),
+)
+def test_github_only_fold_keeps_output(rendered, template_source, tmp_path, answers):
+    """Render a GitHub project from a GitHub-only template's template/, and compare.
+
+    copy-template-files folds the platform gates out of the copy of template/ in a
+    template with template_offers_azdo false, with fold_gates.py. Its projects are
+    always on GitHub, so every GitHub Standard project must render byte for byte the
+    same from the folded copy.
+    """
+    folded = tmp_path / "folded"
+    _folded_template(
+        template_source / "template", folded / "template", github_only=True
+    )
+    shutil.copy2(template_source / "copier.yml", folded / "copier.yml")
+    _render(folded, tmp_path / "folded-out", answers)
+    # The answers file records each source's own path.
+    skip = (".config/copier-answers.yml",)
+    original = _files(rendered, skip)
     assert _files(tmp_path / "folded-out", skip) == original  # noqa: S101
 
 
@@ -289,8 +459,12 @@ def _first_entry(**match) -> dict:
 
 
 @pytest.mark.skipif(IS_LEAF, reason="A leaf template's projects are never templates.")
-@pytest.mark.parametrize("extensible", [True, False], ids=["extensible", "leaf"])
-def test_nested_template(update_source, tmp_path, extensible):
+@pytest.mark.parametrize(
+    ("extensible", "offers_azdo"),
+    [(True, True), (False, True), (True, False)],
+    ids=["extensible", "leaf", "github-only"],
+)
+def test_nested_template(update_source, tmp_path, extensible, offers_azdo):
     """Copy a Template child with its tasks, then copy a project from that child.
 
     The render tests skip tasks, so they never run `copy-template-files`, the task
@@ -301,12 +475,16 @@ def test_nested_template(update_source, tmp_path, extensible):
     template child gets the parent's whole `template/`. A leaf template child gets it
     without the paths gated on is_template or is_extensible and with the project-type
     gates folded out, its copier.yml has no project-type questions or
-    copy-template-files task, and its own copy of this suite passes.
+    copy-template-files task, and its own copy of this suite passes. A child that
+    doesn't offer Azure DevOps gets it with the platform gates folded out, its
+    copier.yml asks nothing about Azure DevOps, and its own suite passes. Either way,
+    changing using_ruff's default in the child's copier.yml gives its projects Ruff.
     """
     source, _ = update_source
     child_answers = {
         **_first_entry(project_type="Template", developer_platform="GitHub"),
         "extensible_template": extensible,
+        "template_offers_azdo": offers_azdo,
     }
     child = tmp_path / "child"
     args = ["copier", "copy", "--trust", "--defaults", "--vcs-ref=HEAD"]
@@ -341,9 +519,14 @@ def test_nested_template(update_source, tmp_path, extensible):
     )
 
     expected = source / "template"
-    if not extensible:
-        expected = tmp_path / "leaf-template"
-        _leaf_template(source / "template", expected)
+    if not (extensible and offers_azdo):
+        expected = tmp_path / "folded-template"
+        _folded_template(
+            source / "template",
+            expected,
+            leaf=not extensible,
+            github_only=not offers_azdo,
+        )
     assert _files(child / "template") == _files(expected)  # noqa: S101
 
     # A leaf template's copier.yml drops what only a Template project uses.
@@ -359,14 +542,23 @@ def test_nested_template(update_source, tmp_path, extensible):
     assert present == (project_type_keys if extensible else set()), present  # noqa: S101
     copies_template = "template_only" in str(child_questions["_tasks"])
     assert copies_template == extensible  # noqa: S101
+    if not offers_azdo:
+        platform = child_questions["developer_platform"]
+        assert platform == {"type": "str", "default": "GitHub", "when": False}  # noqa: S101
+        assert child_questions["template_offers_azdo"]["default"] is False  # noqa: S101
+        assert "azdo_org" not in child_questions  # noqa: S101
+        assert "az pipelines" not in str(child_questions["_tasks"])  # noqa: S101
+        mentions = _azdo_mentions(child)
+        assert not mentions, "\n".join(mentions)  # noqa: S101
 
     grandchild = tmp_path / "grandchild"
     _render(child, grandchild, _first_entry(project_type="Standard"))
     errors = _check_all(grandchild, zensical=False)
     assert not errors, "\n\n".join(errors)  # noqa: S101
 
-    if not extensible:
-        # The leaf's own suite, run as its maintainers run it.
+    if not (extensible and offers_azdo):
+        # The child's own suite, run as its maintainers run it. An extensible child's
+        # copy of this test would copy and test a grandchild of its own, and so on.
         result = _run(
             [
                 sys.executable,
@@ -374,7 +566,35 @@ def test_nested_template(update_source, tmp_path, extensible):
                 "pytest",
                 "tests/",
                 f"--basetemp={tmp_path / 'suite'}",
+                *(
+                    ["--deselect", "tests/test_render.py::test_nested_template"]
+                    * extensible
+                ),
             ],
             cwd=child,
         )
         assert result.returncode == 0, result.stdout[-10000:]  # noqa: S101
+
+    # A template whose projects are Python turns on Ruff by changing using_ruff's
+    # default in its copier.yml; the gates in its template/ follow it.
+    assert not (grandchild / ".config" / "ruff.toml").exists()  # noqa: S101
+    copier_yml = child / "copier.yml"
+    text = copier_yml.read_text(encoding="utf-8")
+    # Leaf: `default: false`. Extensible: a block that tests is_template.
+    flipped, count = re.subn(
+        r"(using_ruff:\n  type: bool\n  default: )(?:false\n|\|-\n(?:    .*\n)+)",
+        r"\1true\n",
+        text,
+    )
+    assert count == 1, count  # noqa: S101
+    copier_yml.write_text(flipped, encoding="utf-8", newline="\n")
+    _git_commit_all(child, "lint projects with Ruff")
+    python_grandchild = tmp_path / "python-grandchild"
+    _render(child, python_grandchild, _first_entry(project_type="Standard"), "HEAD")
+    assert (python_grandchild / ".config" / "ruff.toml").is_file()  # noqa: S101
+    mise = tomllib.loads((python_grandchild / "mise.toml").read_text("utf-8"))
+    assert "ruff" in mise["tools"]  # noqa: S101
+    prek = (python_grandchild / ".config" / "prek.toml").read_text("utf-8")
+    assert 'id = "ruff-check"' in prek  # noqa: S101
+    errors = _check_all(python_grandchild, zensical=False)
+    assert not errors, "\n\n".join(errors)  # noqa: S101

@@ -3,7 +3,10 @@
 # change repo settings here, not in the GitHub UI, then run `mise run
 # sync-repo-settings` to apply them. It uses your `gh auth login` credential, which
 # needs admin access to the repo; see
-# https://postmodern-templates.github.io/helm-chart-template/latest/reference/manual-repo-settings/.
+# https://postmodern-templates.github.io/helm-chart-template/latest/reference/manual-repo-settings/. Dependabot alerts
+# have no field here: creating the repo, or the update that added this line, turns them
+# on with `gh api repos/<owner>/<repo>/vulnerability-alerts -X PUT`. A template update
+# reads this line to tell whether it has already done so.
 version: 1
 
 repository:
@@ -23,6 +26,14 @@ repository:
   security:
     secret_scanning: true
     secret_scanning_push_protection: true
+
+# Marks the repo as a Copier template in GitHub's topic search. This list form only adds
+# topics, so any set by hand stay. The update that added it applied it once to existing
+# Template projects; see copier.yml's Add Template Topics migration.
+topics:
+  - ci-cd
+  - copier-template
+  - template
 
 actions:
   # Lets the default GITHUB_TOKEN open and update pull requests, which a new repo
@@ -60,10 +71,12 @@ rulesets:
       - actor_type: RepositoryRole
         actor_id: 5
         bypass_mode: pull_request
+    # Covers maintenance lines (release/<major>.x) too, despite the name, which stays so
+    # an update edits this ruleset instead of adding a second one.
     conditions:
       ref_name:
         exclude: []
-        include: ["~DEFAULT_BRANCH"]
+        include: ["~DEFAULT_BRANCH", "refs/heads/release/*"]
     rules:
       - type: deletion
       - type: non_fast_forward

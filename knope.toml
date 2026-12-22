@@ -6,11 +6,11 @@ changelog = "CHANGELOG.md"
 extra_changelog_sections = [{ name = "Dependencies", footers = ["Dependency-Update"] }]
 
 [[workflows]]
+# The release workflow or pipeline switches to the release branch before this runs, then
+# pushes it and opens or updates the PR. The branch and the PR's base depend on whether
+# this runs on main or on a maintenance line (release/<major>.x), and Knope's steps take
+# neither as a variable.
 name = "autoupdate-knope-pr"
-
-[[workflows.steps]]
-type = "Command"
-command = "git switch -C knope/release"
 
 [[workflows.steps]]
 type = "PrepareRelease"
@@ -18,20 +18,6 @@ type = "PrepareRelease"
 [[workflows.steps]]
 type = "Command"
 command = "git commit -m \"chore: prepare release $version\""
-
-[[workflows.steps]]
-type = "Command"
-command = "git push --force --set-upstream origin knope/release"
-
-[[workflows.steps]]
-type = "CreatePullRequest"
-base = "main"
-
-[workflows.steps.title]
-template = "chore: prepare release $version"
-
-[workflows.steps.body]
-template = "This PR was created by Knope. Merging it will create a new release (v$version).\n\n$changelog\n\n- [ ] Integration tests have been run and passed (or N/A)"
 
 [[workflows]]
 name = "release-on-knope-pr-merge"

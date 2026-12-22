@@ -8,9 +8,8 @@ then verify, leaving both repos for you to delete. It differs where the platform
   that it can see the target project.
 - Deleting an Azure DevOps repo doesn't remove its pipelines, so `--cleanup` deletes
   those too.
-- `az` can't easily read a run's step output the way `gh run view --json jobs` can, so
-  Maint (Auto) - Monthly Maintenance's Copier Update Check job is checked only for a
-  successful run. Whether it detected an update stays in this platform's runbook.
+- `az` has no command for a run's step output, so step_log() reads it through the
+  build timeline and logs REST endpoints.
 
 It always runs against HEAD, to verify a release candidate on main before a release.
 Each run creates two repos with different answers, to cover more combinations. Repo A is
@@ -52,14 +51,43 @@ from console import (
 )
 from docs_links import docs_page_url
 from repo_edits import (
+    ABANDONED_PACKAGE,
+    BROKEN_LINK_URL,
+    DOCS_CHANGE_BRANCH,
+    DOCS_CHANGE_TEXT,
+    LINK_CHECK_STEP,
+    MISNAMED_LINE,
+    NEW_LINE,
+    OLD_EXTRA_PACKAGE,
+    OLD_LINE,
+    POST_UPDATE_BODY,
+    POST_UPDATE_BRANCH,
+    POST_UPDATE_TITLE,
+    PREK_ALL_FILES_MESSAGE,
+    SETUP_MISE_LOCKED_MESSAGE,
+    TOOL_AUDIT_REPORT,
+    TOOL_AUDIT_STEP,
+    VULNERABLE_PACKAGE,
+    add_docs_change,
     local_clone_dir,
     local_clones,
+    newest_stable_tag,
+    next_patch,
+    pin_release,
     prepare_repo_a,
     prepare_repo_b,
+    push_branch_at,
+    push_broken_link,
     push_older_recorded_version,
+    push_post_update_branch,
     remove_clones,
     repo_b_clone,
+    source_head,
+    start_release_line,
+    tag_on_branch,
+    template_docs_root,
 )
+from web_checks import broken_images, broken_links, links
 
 PROJECT_DESCRIPTION = "Integration Test - NOT FOR PUBLIC USE, safe to delete"
 
@@ -158,6 +186,24 @@ def az_value(*args: str, echo: bool = True) -> str:
 
     """
     return run("az", *args, capture=True, echo=echo).stdout.strip()
+
+
+def az_poll(*args: str) -> str | None:
+    """Run `az <args>` for one round of a polling loop.
+
+    Azure DevOps sometimes fails a call it answers a moment later, such as reporting
+    that an open PR doesn't exist, so a failed call means "poll again", not the end of
+    the run. The loop's own deadline still bounds how long it waits.
+
+    Returns:
+        The command's trimmed stdout, or None if it failed.
+
+    """
+    try:
+        return az_value(*args, echo=False)
+    except subprocess.CalledProcessError as error:
+        print(f"  az {args[0]} {args[1]} failed (exit {error.returncode}); retrying")
+        return None
 
 
 def confirm(prompt: str, *, yes: bool) -> bool:
@@ -289,7 +335,8 @@ def create(
 ) -> list[str]:
     """Run the template to create the test repo and register its pipelines.
 
-    `extra_answers` adds -d arguments, for a child template's own questions.
+    `extra_answers` adds -d arguments, for answers this function doesn't set, such as
+    a child template's own questions.
 
     `code_coverage` is explicit, so the two repos cover it on and off instead of both
     getting its default (off).
@@ -740,14 +787,14 @@ def wait_for_pipeline_run(
     print(f"Waiting for pipeline run {run_id}...")
     deadline = time.time() + timeout
     while time.time() < deadline:
-        info = json.loads(
-            az_value(
-                "pipelines", "runs", "show", "--id", run_id,
-                "--org", org_url, "--project", project,
-                echo=False,
-            )
-            or "{}"
+        output = az_poll(
+            "pipelines", "runs", "show", "--id", run_id,
+            "--org", org_url, "--project", project,
         )  # fmt: skip
+        if output is None:
+            time.sleep(10)
+            continue
+        info = json.loads(output or "{}")
         if info.get("status") == "completed":
             save_pipeline_log(org_url, project, run_id)
             return info.get("result", "unknown")
@@ -785,6 +832,55 @@ def save_pipeline_log(org_url: str, project: str, run_id: str) -> None:
         print(f"Couldn't save the log for pipeline run {run_id}: {error}")
 
 
+def timeline_record(org_url: str, project: str, run_id: str, step_name: str) -> dict:
+    """Return a finished pipeline run's build timeline record for one named step.
+
+    The timeline names each task by its displayName. A pipeline run's ID is its build
+    ID.
+
+    Returns:
+        The record, with its `result` ("succeeded", "skipped", ...) and `log`; {} if
+        the run has no step by that name.
+
+    """
+    timeline = json.loads(
+        az_value(
+            "devops", "invoke", "--area", "build", "--resource", "timeline",
+            "--org", org_url, "--api-version", "7.1", "-o", "json",
+            "--route-parameters", f"project={project}", f"buildId={run_id}",
+        )
+        or "{}"
+    )  # fmt: skip
+    return next(
+        (r for r in timeline.get("records") or [] if r.get("name") == step_name), {}
+    )
+
+
+def step_log(org_url: str, project: str, run_id: str, step_name: str) -> str | None:
+    """Return one named step's log from a finished pipeline run.
+
+    Finds the step with timeline_record(), then reads that record's log.
+
+    Returns:
+        The step's log text, or None if no step by that name has a log.
+
+    """
+    scope = ("--area", "build", "--org", org_url, "--api-version", "7.1", "-o", "json")
+    route = ("--route-parameters", f"project={project}", f"buildId={run_id}")
+    record = timeline_record(org_url, project, run_id, step_name)
+    log_id = (record.get("log") or {}).get("id")
+    if log_id is None:
+        return None
+    lines = json.loads(
+        az_value(
+            "devops", "invoke", *scope, "--resource", "logs", *route, f"logId={log_id}",
+            echo=False,
+        )
+        or "{}"
+    ).get("value", [])  # fmt: skip
+    return "\n".join(lines)
+
+
 def pipeline_numeric_id(org_url: str, project: str, pipeline_name: str) -> str:
     """Resolve a pipeline's numeric ID from its full display name.
 
@@ -809,14 +905,18 @@ def pipeline_numeric_id(org_url: str, project: str, pipeline_name: str) -> str:
 
 
 def latest_pipeline_run_id(
-    org_url: str, project: str, pipeline_numeric_id_: str
+    org_url: str, project: str, pipeline_numeric_id_: str, *, branch: str | None = None
 ) -> str:
-    """Return the most recent run's ID for a pipeline, or "" if none exist yet.
+    """Return the most recently queued run's ID for a pipeline, or "" if none exist yet.
+
+    `branch` filters by the run's branch, so a run on main can't pass for one on a
+    maintenance line.
 
     Returns:
         The run ID as a string, or "".
 
     """
+    branch_args = ["--branch", f"refs/heads/{branch}"] if branch else []
     return az_value(
         "pipelines",
         "runs",
@@ -827,6 +927,11 @@ def latest_pipeline_run_id(
         project,
         "--pipeline-ids",
         pipeline_numeric_id_,
+        *branch_args,
+        # The default order is by finish time, which leaves out a run still in
+        # progress.
+        "--query-order",
+        "QueueTimeDesc",
         "--top",
         "1",
         "--query",
@@ -842,6 +947,7 @@ def wait_for_new_pipeline_run(
     pipeline_numeric_id_: str,
     before_id: str,
     *,
+    branch: str | None = None,
     timeout: int = 180,
 ) -> str:
     """Poll for a new run of a pipeline to appear after `before_id`.
@@ -859,7 +965,13 @@ def wait_for_new_pipeline_run(
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
-        current = latest_pipeline_run_id(org_url, project, pipeline_numeric_id_)
+        try:
+            current = latest_pipeline_run_id(
+                org_url, project, pipeline_numeric_id_, branch=branch
+            )
+        except subprocess.CalledProcessError as error:
+            print(f"  az pipelines runs failed (exit {error.returncode}); retrying")
+            current = ""
         if current and current != before_id:
             return current
         time.sleep(5)
@@ -920,6 +1032,35 @@ def provision_test_secrets(
         )  # fmt: skip
 
 
+def start_monthly_maintenance_job(
+    org_url: str,
+    project: str,
+    repo_name: str,
+    job: str,
+    *,
+    names: tuple[str, ...] = PIPELINE_DISPLAY_NAMES,
+    legacy: str = "",
+    branch: str | None = None,
+) -> str:
+    """Start one Monthly Maintenance job alone, or the legacy pipeline it replaced.
+
+    Returns:
+        The run's ID.
+
+    """
+    if MONTHLY_MAINTENANCE in names:
+        pipeline, parameters = MONTHLY_MAINTENANCE, {"job": job}
+    else:
+        pipeline, parameters = legacy, None
+    return dispatch_pipeline(
+        org_url,
+        project,
+        f"[{repo_name}] {pipeline}",
+        parameters=parameters,
+        branch=branch,
+    )
+
+
 def run_monthly_maintenance_job(
     org_url: str,
     project: str,
@@ -930,22 +1071,14 @@ def run_monthly_maintenance_job(
     legacy: str = "",
     branch: str | None = None,
 ) -> str:
-    """Run one of Monthly Maintenance's jobs alone, or the legacy pipeline it replaced.
+    """Run one of Monthly Maintenance's jobs alone, as start_monthly_maintenance_job().
 
     Returns:
         The run's result.
 
     """
-    if MONTHLY_MAINTENANCE in names:
-        pipeline, parameters = MONTHLY_MAINTENANCE, {"job": job}
-    else:
-        pipeline, parameters = legacy, None
-    run_id = dispatch_pipeline(
-        org_url,
-        project,
-        f"[{repo_name}] {pipeline}",
-        parameters=parameters,
-        branch=branch,
+    run_id = start_monthly_maintenance_job(
+        org_url, project, repo_name, job, names=names, legacy=legacy, branch=branch
     )
     return wait_for_pipeline_run(org_url, project, run_id)
 
@@ -956,17 +1089,19 @@ def check_copier_update_check(
     repo_name: str,
     failures: list[str],
     *,
+    expect_update_available: bool,
     names: tuple[str, ...] = PIPELINE_DISPLAY_NAMES,
     branch: str | None = None,
 ) -> None:
-    """Run Monthly Maintenance's Copier Update Check job and confirm it succeeds.
+    """Run Monthly Maintenance's Copier Update Check job and verify what it reported.
 
-    Doesn't check whether it correctly detected an update either way; see this
-    module's own docstring for why that stays manual on this platform.
+    Reads the Check for Template Updates step's log for the line the step prints
+    either way. When an update is available, the same step sends the notification,
+    so the job succeeding means the notification sent without an error.
     """
     on = f" on {branch}" if branch else ""
     step(f"Checking Maint (Auto) - Monthly Maintenance's Copier Update Check{on}")
-    result = run_monthly_maintenance_job(
+    run_id = start_monthly_maintenance_job(
         org_url,
         project,
         repo_name,
@@ -975,11 +1110,23 @@ def check_copier_update_check(
         legacy="Maint (Auto) - Copier Update Check",
         branch=branch,
     )
+    result = wait_for_pipeline_run(org_url, project, run_id)
     check(
         failures,
         f"Copier Update Check job succeeds{on}",
         result == "succeeded",
         result,
+    )
+    log = step_log(org_url, project, run_id, "Check for Template Updates") or ""
+    if expect_update_available:
+        expected, reports = "Update available!", "an update is available"
+    else:
+        expected, reports = "No update available.", "no update available"
+    check(
+        failures,
+        f"Copier Update Check reports {reports}{on}",
+        expected in log,
+        f"the Check for Template Updates step's log doesn't say {expected!r}",
     )
 
 
@@ -1013,17 +1160,56 @@ def check_noop_update(dest: str, vcs_ref: str, failures: list[str]) -> None:
         not status.stdout.strip(),
         status.stdout.strip(),
     )
+    if status.stdout.strip():
+        # Put the clone back as it was, conflicts included, so the checks after this one
+        # still run.
+        run("git", "reset", "--hard", "HEAD", cwd=dest)
+        run("git", "clean", "-fd", cwd=dest)
 
 
 def check_repo_health_check(
     org_url: str, project: str, repo_name: str, failures: list[str]
 ) -> None:
-    """Run Monthly Maintenance's Repo Health Check job and confirm it passes."""
+    """Run Monthly Maintenance's Repo Health Check job and check its two steps."""
     step("Checking Maint (Auto) - Monthly Maintenance's Repo Health Check")
-    result = run_monthly_maintenance_job(
+    run_id = start_monthly_maintenance_job(
         org_url, project, repo_name, "repo_health_check"
     )
-    check(failures, "Repo Health Check job succeeds", result == "succeeded", result)
+    wait_for_pipeline_run(org_url, project, run_id)
+    check_repo_health_check_steps(org_url, project, run_id, failures)
+
+
+def check_repo_health_check_steps(
+    org_url: str, project: str, run_id: str, failures: list[str]
+) -> None:
+    """Check a finished Repo Health Check run's link check and tool audit.
+
+    The link check must pass, and the tool audit must run to the end. `mise audit`
+    fails on any advisory against a pinned tool, even one no release fixes yet, so a
+    failed audit still passes this check when its log reports those advisories: that
+    result tracks OSV.dev, not the template.
+    """
+    links = timeline_record(org_url, project, run_id, LINK_CHECK_STEP).get("result")
+    check(
+        failures,
+        "Repo Health Check's link check passes",
+        links == "succeeded",
+        f"the {LINK_CHECK_STEP} step's result was {links!r}",
+    )
+    audit = timeline_record(org_url, project, run_id, TOOL_AUDIT_STEP).get("result")
+    reported = audit == "failed" and bool(
+        TOOL_AUDIT_REPORT.search(
+            step_log(org_url, project, run_id, TOOL_AUDIT_STEP) or ""
+        )
+    )
+    check(
+        failures,
+        "Repo Health Check's tool audit runs",
+        audit == "succeeded" or reported,
+        f"the {TOOL_AUDIT_STEP} step's result was {audit!r}",
+    )
+    if reported:
+        say(f"  The tool audit reports advisories; see run {run_id}'s log.")
 
 
 def github_token() -> str:
@@ -1059,16 +1245,28 @@ def github_token() -> str:
 def check_renovate(
     org_url: str, project: str, repo_name: str, failures: list[str]
 ) -> None:
-    """Run Monthly Maintenance's Renovate job and confirm it bumps an old dependency.
+    """Run Monthly Maintenance's Renovate job and confirm the PRs it should open.
 
-    Repo A's setup PR already lifted its Renovate schedule and pinned an old typos, so
-    Renovate has something to bump whenever this runs. GitHub's counterpart is a manual
-    check: Renovate there runs as an external GitHub App on its own cadence, not a
+    Repo A's setup PR already lifted its Renovate schedule, pinned an old typos and an
+    old extra in copier's `with` list, and pinned a vulnerable and an abandoned package,
+    so Renovate has two bumps and an OSV vulnerability fix to open whenever this runs,
+    and the job's abandoned dependencies step has a finding to report. Only a custom
+    regex manager tracks the extra, so its PR passes only if renovate.json's
+    postUpgradeTasks relocked mise. GitHub's counterpart for the PRs is a manual check:
+    Renovate there runs as an external GitHub App on its own cadence, not a
     dispatchable workflow.
     """
     step("Checking Maint (Auto) - Monthly Maintenance's Renovate")
-    result = run_monthly_maintenance_job(org_url, project, repo_name, "renovate")
+    run_id = start_monthly_maintenance_job(org_url, project, repo_name, "renovate")
+    result = wait_for_pipeline_run(org_url, project, run_id)
     check(failures, "Renovate job succeeds", result == "succeeded", result)
+    log = step_log(org_url, project, run_id, "Notify of Abandoned Dependencies") or ""
+    check(
+        failures,
+        f"Renovate job reports {ABANDONED_PACKAGE} as abandoned",
+        ABANDONED_PACKAGE in log,
+        "its Notify of Abandoned Dependencies step's log doesn't name it",
+    )
     prs = json.loads(
         az_value(
             "repos",
@@ -1083,7 +1281,7 @@ def check_renovate(
             "--project",
             project,
             "--query",
-            "[].{title: title, branch: sourceRefName}",
+            "[].{title: title, branch: sourceRefName, id: pullRequestId}",
         )
         or "[]"
     )
@@ -1096,6 +1294,107 @@ def check_renovate(
             for pr in prs
         ),
         f"active PRs: {[pr['title'] for pr in prs]}",
+    )
+    check(
+        failures,
+        f"Renovate opens a [security] PR fixing {VULNERABLE_PACKAGE}",
+        any(
+            pr["branch"].startswith("refs/heads/renovate/")
+            and VULNERABLE_PACKAGE in pr["title"].lower()
+            and "[security]" in pr["title"].lower()
+            for pr in prs
+        ),
+        f"active PRs: {[pr['title'] for pr in prs]}",
+    )
+    extra = next(
+        (
+            pr
+            for pr in prs
+            if pr["branch"].startswith("refs/heads/renovate/")
+            and OLD_EXTRA_PACKAGE in pr["title"].lower()
+        ),
+        None,
+    )
+    check(
+        failures,
+        f"Renovate opens a PR bumping {OLD_EXTRA_PACKAGE}",
+        bool(extra),
+        f"active PRs: {[pr['title'] for pr in prs]}",
+    )
+    if extra:
+        check_renovate_pr_relocked(org_url, project, str(extra["id"]), failures)
+    typos = next(
+        (
+            pr
+            for pr in prs
+            if pr["branch"].startswith("refs/heads/renovate/")
+            and "typos" in pr["title"].lower()
+        ),
+        None,
+    )
+    if typos:
+        check_renovate_pr_validation(org_url, project, str(typos["id"]), failures)
+
+
+def check_renovate_pr_relocked(
+    org_url: str, project: str, pr_id: str, failures: list[str]
+) -> None:
+    """Check that PR Validation passes on Renovate's bump of copier's extra.
+
+    PR Validation installs mise --locked, which fails on a pin mise.lock lacks, so a
+    pass shows that postUpgradeTasks relocked mise in Renovate's own commit.
+    """
+    step(f"Checking PR Validation on Renovate's {OLD_EXTRA_PACKAGE} PR")
+    status = wait_for_pr_policy(org_url, project, pr_id)
+    build_id = pr_validation_build_id(org_url, pr_id)
+    check(
+        failures,
+        f"PR Validation passes on Renovate's {OLD_EXTRA_PACKAGE} PR",
+        status == "approved",
+        f"policy status={status!r}",
+    )
+    log = step_log(org_url, project, build_id, "Run 'mise install'") or ""
+    check(
+        failures,
+        f"PR Validation installs mise --locked on Renovate's {OLD_EXTRA_PACKAGE} PR",
+        SETUP_MISE_LOCKED_MESSAGE in log,
+        f"run {build_id}'s Run 'mise install' log doesn't say so",
+    )
+
+
+def check_renovate_pr_validation(
+    org_url: str, project: str, pr_id: str, failures: list[str]
+) -> None:
+    """Check PR Validation's run for Renovate's typos PR runs prek on every file.
+
+    The bump changes mise.toml, so Run Prek Tests checks every file, not just the
+    changed ones; and the title check skips Renovate's branches, whose titles it
+    doesn't control.
+    """
+    step("Checking PR Validation on Renovate's typos PR")
+    status = wait_for_pr_policy(org_url, project, pr_id)
+    build_id = pr_validation_build_id(org_url, pr_id)
+    check(
+        failures,
+        "PR Validation passes on Renovate's typos PR",
+        status == "approved",
+        f"policy status={status!r}",
+    )
+    log = step_log(org_url, project, build_id, "Run Prek Tests") or ""
+    check(
+        failures,
+        "Renovate's typos PR runs prek on every file",
+        PREK_ALL_FILES_MESSAGE in log,
+        f"run {build_id}'s Run Prek Tests log doesn't say so",
+    )
+    title_check = timeline_record(
+        org_url, project, build_id, "Check PR Title is a Conventional Commit"
+    )
+    check(
+        failures,
+        "Renovate's typos PR skips the PR title check",
+        title_check.get("result") == "skipped",
+        f"its result was {title_check.get('result')!r}",
     )
 
 
@@ -1120,13 +1419,13 @@ def wait_for_pr_policy(
     statuses: set[str] = set()
     deadline = time.time() + timeout
     while time.time() < deadline:
-        evaluations = json.loads(
-            az_value(
-                "repos", "pr", "policy", "list", "--id", pr_id, "--org", org_url,
-                echo=False,
-            )
-            or "[]"
+        output = az_poll(
+            "repos", "pr", "policy", "list", "--id", pr_id, "--org", org_url,
         )  # fmt: skip
+        if output is None:
+            time.sleep(10)
+            continue
+        evaluations = json.loads(output or "[]")
         build_evals = [
             e
             for e in evaluations
@@ -1143,6 +1442,85 @@ def wait_for_pr_policy(
     if not statuses:
         return "timed out (no build evaluation)"
     return f"timed out ({'/'.join(sorted(statuses))})"
+
+
+def pr_validation_build_id(org_url: str, pr_id: str) -> str:
+    """Return the newest PR Validation run that a PR's build policy evaluated.
+
+    Returns:
+        The run's ID, or "" if no build evaluation names one.
+
+    """
+    evaluations = json.loads(
+        az_value(
+            "repos", "pr", "policy", "list", "--id", pr_id, "--org", org_url,
+            echo=False,
+        )
+        or "[]"
+    )  # fmt: skip
+    build_ids = [
+        build_id
+        for e in evaluations
+        if e.get("configuration", {}).get("type", {}).get("displayName") == "Build"
+        and (build_id := e.get("context", {}).get("buildId"))
+    ]
+    return str(max(build_ids)) if build_ids else ""
+
+
+def check_setup_links_and_images(
+    dest: str, checklist: list[str], source: str, failures: list[str]
+) -> None:
+    """Check the setup checklist's links open and README.md's images load.
+
+    copy prints the checklist on Azure DevOps, which has no issue to open it in.
+    Whether each item applies, and how the badges look, stay in the runbook.
+    """
+    step("Checking the setup checklist's links and README.md's images")
+    urls = links("\n".join(checklist))
+    problems = broken_links(urls, template_docs_root(source))
+    check(
+        failures,
+        "every link in the setup checklist opens",
+        bool(urls) and not problems,
+        f"links: {urls}; broken: {problems}",
+    )
+    problems = broken_images(Path(dest, "README.md"))
+    check(
+        failures,
+        "every image in README.md loads",
+        not problems,
+        f"broken: {problems}",
+    )
+
+
+def check_code_coverage(
+    org_url: str, project: str, build_id: str, failures: list[str]
+) -> None:
+    """Confirm a PR Validation run published coverage, as its Code Coverage tab shows.
+
+    Repo A's setup PR commits a minimal coverage.xml for PR Validation to publish.
+    """
+    step("Checking PR Validation publishes code coverage")
+    coverage = json.loads(
+        az_value(
+            "devops", "invoke", "--area", "test", "--resource", "codecoverage",
+            "--org", org_url, "--route-parameters", f"project={project}",
+            "--query-parameters", f"buildId={build_id}",
+            "--api-version", "7.1-preview", "-o", "json",
+        )
+        or "{}"
+    )  # fmt: skip
+    stats = [
+        stat
+        for data in coverage.get("coverageData") or []
+        for stat in data.get("coverageStats") or []
+    ]
+    check(
+        failures,
+        "PR Validation publishes code coverage",
+        any(stat.get("label") == "Lines" and stat.get("total") for stat in stats),
+        f"run {build_id}'s coverage: {stats}",
+    )
 
 
 def assert_pr_blocked(
@@ -1168,15 +1546,22 @@ def open_pr_wait_and_merge(
     filename: str = "",
     *,
     edit: Callable[[Path], None] | None = None,
-) -> None:
+    base: str = "main",
+) -> str:
     """Open a passing PR and merge it, the only way commits reach main.
 
-    The PR adds a scratch file named `filename`, or makes `edit`'s changes instead.
+    The PR adds a scratch file named `filename`, or makes `edit`'s changes instead. It
+    targets `base`, which can be a maintenance line instead of main; `mise run
+    start-release-line` gives lines the same build validation policy.
 
     The branch policy rejects a direct `git push` to main, even from the project owner
     (TF402455, "Pushes to this branch are not permitted"). Merging a PR also matches how
     Release (Auto) - Prepare & Publish Release starts in practice: from the push Azure
     DevOps makes when a PR completes.
+
+    Returns:
+        The ID of the PR Validation run that approved the PR, or "" if the policy
+        evaluation names none.
 
     Raises:
         SystemExit: if the PR's build validation policy isn't approved.
@@ -1184,7 +1569,8 @@ def open_pr_wait_and_merge(
     """
     run("git", "checkout", "main", cwd=dest)
     run("git", "pull", cwd=dest)
-    run("git", "switch", "-c", branch, cwd=dest)
+    run("git", "fetch", "origin", cwd=dest)
+    run("git", "switch", "-c", branch, f"origin/{base}", cwd=dest)
     if edit is None:
         Path(dest, filename).write_text(SCRATCH_FILE_CONTENT, newline="\n")
     else:
@@ -1202,7 +1588,7 @@ def open_pr_wait_and_merge(
             "--source-branch",
             branch,
             "--target-branch",
-            "main",
+            base,
             "--title",
             commit_message,
             "--description",
@@ -1220,6 +1606,7 @@ def open_pr_wait_and_merge(
         raise SystemExit(
             f"PR {pr_id} in {repo_name} didn't pass its policy: {status!r}"
         )
+    build_id = pr_validation_build_id(org_url, pr_id)
     run(
         "az",
         "repos",
@@ -1244,8 +1631,101 @@ def open_pr_wait_and_merge(
         "--org",
         org_url,
     )
+    wait_for_pr_completed(org_url, pr_id)
     run("git", "checkout", "main", cwd=dest)
     run("git", "pull", cwd=dest)
+    return build_id
+
+
+def wait_for_pr_completed(org_url: str, pr_id: str, *, timeout: int = 180) -> None:
+    """Poll a PR until Azure DevOps has merged it.
+
+    `az repos pr update --status completed` returns before the merge lands, so a pull
+    right after it can miss the merge commit.
+
+    Raises:
+        SystemExit: if the PR isn't completed within `timeout` seconds.
+
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status = az_poll(
+            "repos", "pr", "show", "--id", pr_id, "--org", org_url,
+            "--query", "status", "-o", "tsv",
+        )  # fmt: skip
+        if status == "completed":
+            return
+        time.sleep(5)
+    raise SystemExit(f"PR {pr_id} wasn't completed within {timeout} seconds")
+
+
+def check_broken_link_fails(
+    org_url: str, project: str, repo_name: str, dest: str, failures: list[str]
+) -> None:
+    """Run the Repo Health Check on a branch with a broken link; confirm it names it.
+
+    Then opens a PR from that branch and pushes to it again, to confirm the push starts
+    a second PR Validation run: Azure Repos has no PR trigger, so only the build
+    validation policy starts that pipeline.
+    """
+    step("Checking a broken link fails Monthly Maintenance's Repo Health Check")
+    branch = push_broken_link(dest)
+    run_id = start_monthly_maintenance_job(
+        org_url, project, repo_name, "repo_health_check", branch=branch
+    )
+    result = wait_for_pipeline_run(org_url, project, run_id)
+    check(
+        failures,
+        "Repo Health Check job fails on a broken link",
+        result == "failed",
+        result,
+    )
+    log = step_log(org_url, project, run_id, LINK_CHECK_STEP) or ""
+    check(
+        failures,
+        "Repo Health Check names the broken link",
+        BROKEN_LINK_URL in log,
+        f"the {LINK_CHECK_STEP} step's log doesn't name {BROKEN_LINK_URL}",
+    )
+
+    step("Checking a push to an open PR starts Test (Auto) - PR Validation again")
+    pipeline = pipeline_numeric_id(
+        org_url, project, f"[{repo_name}] Test (Auto) - PR Validation"
+    )
+    before = latest_pipeline_run_id(org_url, project, pipeline)
+    pr = json.loads(
+        az_value(
+            "repos", "pr", "create", "--repository", repo_name,
+            "--source-branch", branch, "--target-branch", "main",
+            "--title", "docs: add a broken link",
+            "--description", "Integration test: a push to it starts PR Validation.",
+            "--org", org_url, "--project", project,
+        )
+        or "{}"
+    )  # fmt: skip
+    pr_id = str(pr.get("pullRequestId"))
+    try:
+        first = wait_for_new_pipeline_run(org_url, project, pipeline, before)
+        # A push in the seconds after the PR opens, before its first run starts, can
+        # queue no run at all, so push only once the first run is done.
+        wait_for_pipeline_run(org_url, project, first)
+        run("git", "commit", "--allow-empty", "-m", "docs: push again", cwd=dest)
+        run("git", "push", cwd=dest)
+        second = wait_for_new_pipeline_run(org_url, project, pipeline, first)
+        source = az_value(
+            "pipelines", "runs", "show", "--id", second, "--org", org_url,
+            "--project", project, "--query", "sourceBranch", "-o", "tsv",
+        )  # fmt: skip
+        started, detail = source == f"refs/pull/{pr_id}/merge", f"source {source!r}"
+    except SystemExit as error:
+        started, detail = False, str(error)
+    check(failures, "a push to an open PR starts PR Validation again", started, detail)
+    run(
+        "az", "repos", "pr", "update", "--id", pr_id, "--status", "abandoned",
+        "--org", org_url,
+    )  # fmt: skip
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "push", "origin", "--delete", branch, cwd=dest)
 
 
 def check_bad_title_blocks_merge(
@@ -1261,7 +1741,9 @@ def check_bad_title_blocks_merge(
     )
     run("git", "add", "-A", cwd=dest)
     title = "this title is not a conventional commit"
-    run("git", "commit", "-m", title, cwd=dest)
+    # Deliberately bad: the clone's prek hooks would reject it locally, and it has to
+    # reach the server-side check this tests.
+    run("git", "commit", "--no-verify", "-m", title, cwd=dest)
     run("git", "push", "-u", "origin", branch, cwd=dest)
     pr = json.loads(
         az_value(
@@ -1316,7 +1798,9 @@ def check_failing_tests_block_merge(
     )
     run("git", "add", "-A", cwd=dest)
     title = "test: deliberately failing test for integration test"
-    run("git", "commit", "-m", title, cwd=dest)
+    # Deliberately bad: the clone's prek hooks would reject it locally, and it has to
+    # reach the server-side check this tests.
+    run("git", "commit", "--no-verify", "-m", title, cwd=dest)
     run("git", "push", "-u", "origin", branch, cwd=dest)
     pr = json.loads(
         az_value(
@@ -1546,6 +2030,51 @@ def check_release_flow(
     )
 
 
+def check_docs_site_commit(
+    org_url: str, project: str, repo_name: str, dest: str, failures: list[str]
+) -> None:
+    """Merge a docs change and check Docs (Auto) commits the built site to main.
+
+    The pipeline opens a PR from zensical-build and completes it itself, once PR
+    Validation passes, so a successful run means docs-site/ is already on main.
+    """
+    step("Checking Docs (Auto) - Zensical Build & Commit")
+    pipeline = pipeline_numeric_id(
+        org_url, project, f"[{repo_name}] Docs (Auto) - Zensical Build & Commit"
+    )
+    before = latest_pipeline_run_id(org_url, project, pipeline)
+    open_pr_wait_and_merge(
+        org_url,
+        project,
+        repo_name,
+        dest,
+        DOCS_CHANGE_BRANCH,
+        "docs: integration test docs change",
+        edit=add_docs_change,
+    )
+    try:
+        run_id = wait_for_new_pipeline_run(org_url, project, pipeline, before)
+        result = wait_for_pipeline_run(org_url, project, run_id, timeout=1800)
+    except SystemExit as error:
+        result = str(error)
+    check(
+        failures,
+        "a docs merge's Zensical Build & Commit run succeeds",
+        result == "succeeded",
+        result,
+    )
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "pull", cwd=dest)
+    page = Path(dest, "docs-site", "index.html")
+    text = page.read_text(encoding="utf-8") if page.exists() else ""
+    check(
+        failures,
+        "docs-site/index.html on main shows the docs change",
+        DOCS_CHANGE_TEXT in text,
+        f"docs-site/index.html doesn't contain {DOCS_CHANGE_TEXT!r}",
+    )
+
+
 def check_prerelease_flow(
     org_url: str, project: str, repo_name: str, dest: str, failures: list[str]
 ) -> None:
@@ -1556,6 +2085,8 @@ def check_prerelease_flow(
     # PrepareRelease refuses to run with nothing to bump; without a real commit
     # since the last release, every dispatch below would fail with knope's own
     # "No packages are ready to release", not the behavior this is meant to check.
+    pipeline = pipeline_numeric_id(org_url, project, name)
+    before_run = latest_pipeline_run_id(org_url, project, pipeline)
     open_pr_wait_and_merge(
         org_url,
         project,
@@ -1564,6 +2095,30 @@ def check_prerelease_flow(
         "integration-test/prerelease-fix",
         "fix: integration test prerelease commit",
         "INTEGRATION_TEST_PRERELEASE.md",
+    )
+    # The pipeline tells this merge apart from the release PR's own through an API
+    # check, not a native trigger, so it mustn't publish again.
+    try:
+        push_run = wait_for_new_pipeline_run(org_url, project, pipeline, before_run)
+        result = wait_for_pipeline_run(org_url, project, push_run)
+    except SystemExit as error:
+        result = str(error)
+    check(
+        failures,
+        "a fix merge after the release keeps the release pipeline green",
+        result == "succeeded",
+        result,
+    )
+    stable = {
+        tag
+        for tag in list_tags(org_url, project, repo_name)
+        if re.fullmatch(r"v?\d+\.\d+\.\d+", tag)
+    }
+    check(
+        failures,
+        "a fix merge after the release publishes nothing",
+        len(stable) == 1,
+        f"stable tags: {sorted(stable)}",
     )
 
     before = list_tags(org_url, project, repo_name)
@@ -1607,6 +2162,225 @@ def check_prerelease_flow(
         "a beta prerelease creates a matching tag",
         any(re.search(r"-beta\.\d+$", t) for t in new_beta),
         f"new tags: {new_beta}",
+    )
+
+
+def release_pr(org_url: str, project: str, repo_name: str, head: str) -> dict | None:
+    """Return the active release PR from `head`, such as knope/release-0.x, if any.
+
+    Returns:
+        The PR, as `az repos pr list` gives it, or None if none is active.
+
+    """
+    prs = json.loads(
+        az_value(
+            "repos", "pr", "list", "--repository", repo_name, "--source-branch", head,
+            "--status", "active", "--org", org_url, "--project", project,
+        )
+        or "[]"
+    )  # fmt: skip
+    return prs[0] if prs else None
+
+
+def release_branch_policy(org_url: str, project: str, repo_name: str) -> bool:
+    """Report whether a blocking build policy covers every release/* branch.
+
+    Returns:
+        True if one is scoped to the refs/heads/release/ prefix.
+
+    """
+    repo_id = az_value(
+        "repos", "show", "--repository", repo_name, "--org", org_url,
+        "--project", project, "--query", "id", "-o", "tsv",
+    )  # fmt: skip
+    # Listing by --repository-id returns only repository-wide policies, never one
+    # scoped to a branch, so list the project's policies and match the repo here.
+    policies = json.loads(
+        az_value("repos", "policy", "list", "--org", org_url, "--project", project)
+        or "[]"
+    )
+    return any(
+        policy.get("type", {}).get("displayName") == "Build"
+        and policy.get("isBlocking")
+        and any(
+            scope.get("repositoryId") == repo_id
+            and scope.get("refName") == "refs/heads/release/"
+            and (scope.get("matchKind") or "").lower() == "prefix"
+            for scope in policy.get("settings", {}).get("scope", [])
+        )
+        for policy in policies
+    )
+
+
+def check_release_line_flow(
+    org_url: str, project: str, repo_name: str, dest: str, failures: list[str]
+) -> None:
+    """Release a fix from a maintenance line after main reaches 1.0.0.
+
+    Runs after check_prerelease_flow(), which leaves a 0.x release and an unreleased
+    fix on main. Also checks that a line refuses a breaking change and that a misnamed
+    `release/*` branch fails.
+    """
+    step("Checking a maintenance line's release flow")
+    pid = pipeline_numeric_id(org_url, project, f"[{repo_name}] {RELEASE}")
+
+    def push_run(branch: str, push: Callable[[], object]) -> tuple[str, str]:
+        before = latest_pipeline_run_id(org_url, project, pid, branch=branch)
+        push()
+        run_id = wait_for_new_pipeline_run(org_url, project, pid, before, branch=branch)
+        return run_id, wait_for_pipeline_run(org_url, project, run_id)
+
+    def merge_release_pr(head: str, base: str, what: str) -> set[str]:
+        pr = release_pr(org_url, project, repo_name, head)
+        check(failures, f"{what}: a release PR is active from {head}", pr is not None)
+        if pr is None:
+            return set()
+        pr_id = str(pr.get("pullRequestId"))
+        status = wait_for_pr_policy(org_url, project, pr_id)
+        check(
+            failures,
+            f"{what}: the release PR's build validation passes",
+            status == "approved",
+            status,
+        )
+        if status != "approved":
+            return set()
+        before_tags = list_tags(org_url, project, repo_name)
+        _, result = push_run(
+            base,
+            lambda: run(
+                "az", "repos", "pr", "update", "--id", pr_id, "--status", "completed",
+                "--squash", "true", "--delete-source-branch", "true", "--org", org_url,
+            ),
+        )  # fmt: skip
+        check(
+            failures,
+            f"{what}: completing the release PR publishes successfully",
+            result == "succeeded",
+            result,
+        )
+        return list_tags(org_url, project, repo_name) - before_tags
+
+    line_tag = newest_stable_tag(dest, 0)
+    check(failures, "Repo A has a 0.x release to start a line from", bool(line_tag))
+    if not line_tag:
+        return
+
+    _, result = push_run(OLD_LINE, lambda: start_release_line(dest, 0))
+    check(
+        failures,
+        f"pushing {OLD_LINE} runs the release pipeline successfully",
+        result == "succeeded",
+        result,
+    )
+    check(
+        failures,
+        f"a new {OLD_LINE} opens no release PR",
+        release_pr(org_url, project, repo_name, "knope/release-0.x") is None,
+    )
+    check(
+        failures,
+        "start-release-line makes PR Validation a blocking policy on release/*",
+        release_branch_policy(org_url, project, repo_name),
+    )
+
+    # main to 1.0.0, so the line has a newer major to stay out of the way of.
+    _, result = push_run(
+        "main",
+        lambda: open_pr_wait_and_merge(
+            org_url,
+            project,
+            repo_name,
+            dest,
+            "integration-test/pin-1.0.0",
+            "chore: pin the next release to 1.0.0",
+            edit=pin_release("1.0.0"),
+        ),
+    )
+    title = (release_pr(org_url, project, repo_name, "knope/release") or {}).get(
+        "title", ""
+    )
+    check(
+        failures,
+        "pinning 1.0.0 makes main's release PR propose it",
+        result == "succeeded" and title.endswith("prepare release 1.0.0"),
+        f"{result}; {title!r}",
+    )
+    new_tags = merge_release_pr("knope/release", "main", "main")
+    check(failures, "main releases v1.0.0", "v1.0.0" in new_tags, f"{new_tags}")
+    if "v1.0.0" not in new_tags:
+        return
+
+    expected = next_patch(line_tag)
+    _, result = push_run(
+        OLD_LINE,
+        lambda: open_pr_wait_and_merge(
+            org_url,
+            project,
+            repo_name,
+            dest,
+            "integration-test/line-fix",
+            "fix: integration test maintenance line fix",
+            "INTEGRATION_TEST_LINE_FIX.md",
+            base=OLD_LINE,
+        ),
+    )
+    title = (release_pr(org_url, project, repo_name, "knope/release-0.x") or {}).get(
+        "title", ""
+    )
+    check(
+        failures,
+        f"a fix on {OLD_LINE} opens a release PR for {expected}, not 1.0.1",
+        result == "succeeded" and title.endswith(f"prepare release {expected}"),
+        f"{result}; {title!r}",
+    )
+    new_tags = merge_release_pr("knope/release-0.x", OLD_LINE, OLD_LINE)
+    tag = f"v{expected}"
+    check(failures, f"{OLD_LINE} releases {tag}", tag in new_tags, f"{new_tags}")
+    if tag in new_tags:
+        check(
+            failures,
+            f"{tag} tags a commit on {OLD_LINE}, not on main",
+            tag_on_branch(dest, tag, OLD_LINE) and not tag_on_branch(dest, tag, "main"),
+        )
+
+    _, result = push_run(NEW_LINE, lambda: start_release_line(dest, 1))
+    check(
+        failures,
+        f"pushing {NEW_LINE} runs the release pipeline successfully",
+        result == "succeeded",
+        result,
+    )
+    run_id, result = push_run(
+        NEW_LINE,
+        lambda: open_pr_wait_and_merge(
+            org_url,
+            project,
+            repo_name,
+            dest,
+            "integration-test/line-breaking",
+            "feat!: integration test breaking change",
+            "INTEGRATION_TEST_LINE_BREAKING.md",
+            base=NEW_LINE,
+        ),
+    )
+    log = step_log(org_url, project, run_id, "Prepare Release PR") or ""
+    check(
+        failures,
+        f"a breaking change on {NEW_LINE} fails its release run",
+        result == "failed" and "releases only 1.x versions" in log,
+        result,
+    )
+
+    run_id, result = push_run(
+        MISNAMED_LINE, lambda: push_branch_at(dest, MISNAMED_LINE, "origin/main")
+    )
+    log = step_log(org_url, project, run_id, "Resolve Release Branches") or ""
+    check(
+        failures,
+        f"a misnamed {MISNAMED_LINE} fails its release run",
+        result == "failed" and "Name a maintenance branch" in log,
+        result,
     )
 
 
@@ -1688,41 +2462,23 @@ def check_post_update(
         f"still registered: {merged & pipeline_names}",
     )
 
-    run("git", "checkout", "main", cwd=dest)
-    run("git", "pull", cwd=dest)
-    branch = "integration-test/post-update-check"
-    run("git", "switch", "-c", branch, cwd=dest)
-    Path(dest, "INTEGRATION_TEST_POST_UPDATE.md").write_text(
-        SCRATCH_FILE_CONTENT, newline="\n"
-    )
-    run("git", "add", "-A", cwd=dest)
-    title = "chore: integration test post-update check"
-    run("git", "commit", "-m", title, cwd=dest)
-    run("git", "push", "-u", "origin", branch, cwd=dest)
-    pr = json.loads(
-        az_value(
-            "repos",
-            "pr",
-            "create",
-            "--repository",
-            repo_name,
-            "--source-branch",
-            branch,
-            "--target-branch",
-            "main",
-            "--title",
-            title,
-            "--description",
-            "Integration test: confirms PR Validation still works after `copier "
-            "update`.",
-            "--org",
-            org_url,
-            "--project",
-            project,
-        )
-        or "{}"
-    )
-    pr_id = str(pr.get("pullRequestId"))
+    push_post_update_branch(dest)
+    scope = ("--repository", repo_name, "--org", org_url, "--project", project)
+    # A run that stopped partway can leave the branch's PR active; reuse it.
+    pr_id = az_value(
+        "repos", "pr", "list", *scope, "--source-branch", POST_UPDATE_BRANCH,
+        "--status", "active", "--query", "[0].pullRequestId", "-o", "tsv",
+    )  # fmt: skip
+    if not pr_id:
+        pr = json.loads(
+            az_value(
+                "repos", "pr", "create", *scope,
+                "--source-branch", POST_UPDATE_BRANCH, "--target-branch", "main",
+                "--title", POST_UPDATE_TITLE, "--description", POST_UPDATE_BODY,
+            )
+            or "{}"
+        )  # fmt: skip
+        pr_id = str(pr.get("pullRequestId"))
     status = wait_for_pr_policy(org_url, project, pr_id)
     check(
         failures,
@@ -1904,14 +2660,15 @@ def main() -> None:
     token = github_token()
 
     timestamp = int(time.time())
+    commit = source_head(args.source)
 
     heading("Repo A: a fresh copy at HEAD (code_coverage: on)")
     repo_a_name = f"{args.repo_prefix}-integration-test-{timestamp}-a"
     dest_a = local_clone_dir(repo_a_name)
-    step(f"Creating {repo_a_name} at HEAD")
+    step(f"Creating {repo_a_name} at HEAD ({commit[:7]})")
     checklist_a = create(
         args.source,
-        "HEAD",
+        commit,
         repo_a_name,
         dest_a,
         args.org,
@@ -1926,7 +2683,7 @@ def main() -> None:
     step("Merging Repo A's setup PR")
     # Before the checks that depend on it: the Renovate edits, and a lychee exclusion
     # for this template's docs, whose new pages publish only when it releases.
-    open_pr_wait_and_merge(
+    setup_build = open_pr_wait_and_merge(
         org_url,
         args.project,
         repo_a_name,
@@ -1935,15 +2692,22 @@ def main() -> None:
         "chore: set up Repo A for the integration test",
         edit=prepare_repo_a(args.source),
     )
-    check_copier_update_check(org_url, args.project, repo_a_name, failures_a)
-    check_noop_update(dest_a, "HEAD", failures_a)
+    check_code_coverage(org_url, args.project, setup_build, failures_a)
+    check_setup_links_and_images(dest_a, checklist_a, args.source, failures_a)
+    check_copier_update_check(
+        org_url, args.project, repo_a_name, failures_a, expect_update_available=False
+    )
+    check_noop_update(dest_a, commit, failures_a)
     check_repo_health_check(org_url, args.project, repo_a_name, failures_a)
+    check_broken_link_fails(org_url, args.project, repo_a_name, dest_a, failures_a)
     check_bad_title_blocks_merge(org_url, args.project, repo_a_name, dest_a, failures_a)
     check_failing_tests_block_merge(
         org_url, args.project, repo_a_name, dest_a, failures_a
     )
     check_release_flow(org_url, args.project, repo_a_name, dest_a, failures_a)
     check_prerelease_flow(org_url, args.project, repo_a_name, dest_a, failures_a)
+    check_docs_site_commit(org_url, args.project, repo_a_name, dest_a, failures_a)
+    check_release_line_flow(org_url, args.project, repo_a_name, dest_a, failures_a)
     # Last: Renovate's PR starts more PR Validation runs, which would queue ahead of
     # the checks above.
     check_renovate(org_url, args.project, repo_a_name, failures_a)
@@ -1982,14 +2746,25 @@ def main() -> None:
             edit=setup_b,
         )
     # Repo B is at the newest release, so main has no update; a branch recording
-    # the commit before that release does. The runbook reads each run's result.
+    # the commit before that release does.
     check_copier_update_check(
-        org_url, args.project, repo_b_name, failures_b, names=names_b
+        org_url,
+        args.project,
+        repo_b_name,
+        failures_b,
+        expect_update_available=False,
+        names=names_b,
     )
     step("Pushing a branch that records an older template version")
     older = push_older_recorded_version(dest_b, args.source, old_ref)
     check_copier_update_check(
-        org_url, args.project, repo_b_name, failures_b, names=names_b, branch=older
+        org_url,
+        args.project,
+        repo_b_name,
+        failures_b,
+        expect_update_available=True,
+        names=names_b,
+        branch=older,
     )
     # The runbook as of main, which this run tests; latest is the last release's.
     runbook = docs_page_url(

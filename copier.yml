@@ -1,6 +1,24 @@
 # region Copier Settings
 _answers_file: .config/copier-answers.yml
 
+# Files a copy creates but an update leaves alone. mise's lockfiles resolve dependencies
+# when they're written, so the copy an update replays never matches a project's, and
+# merging them conflicts; the Relock mise migration rewrites them after the update
+# instead. The README images are placeholders a project replaces or removes: an update
+# can't merge a binary file, so it would otherwise reset them to the template's.
+_skip_if_exists:
+  - mise.lock
+  - mise.ci.lock
+  - .mise/locks/**
+  - docs/assets/images/readme-logo.png
+  - docs/assets/images/readme-screenshot.png
+
+# An update recreates a _skip_if_exists file a project deleted, so it leaves out the README
+# images entirely: a removed image stays removed. Only a first copy creates them.
+_exclude:
+  - "{% if _copier_operation == 'update' %}docs/assets/images/readme-logo.png{% endif %}"
+  - "{% if _copier_operation == 'update' %}docs/assets/images/readme-screenshot.png{% endif %}"
+
 _jinja_extensions:
   - jinja2_shell_extension.ShellExtension
 
@@ -95,7 +113,7 @@ _migrations:
             newline="\n",
         )
         print(f"Seeded knope-current-version.json with {version!r} from the latest release tag.")
-    when: "{{ _stage == 'after' }}"
+    when: "{{ _stage == 'after' and releases }}"
   # endregion Backfill Legacy Version Into knope-current-version.json (all versions)
 
   # region Knope Changelog Reformatter (all versions)
@@ -123,7 +141,7 @@ _migrations:
             if count:
                 path.write_text(new_content, encoding="utf-8", newline="")
                 print(f"Reformatted {count} changelog heading(s) for Knope.")
-    when: "{{ _stage == 'after' }}"
+    when: "{{ _stage == 'after' and releases }}"
   # endregion Knope Changelog Reformatter (all versions)
 
   # region Reminder to Remove REPO_MAINTENANCE_PAT (all versions)
@@ -158,6 +176,98 @@ _migrations:
             )
     when: "{{ _stage == 'after' and using_github }}"
   # endregion Reminder to Remove REPO_MAINTENANCE_PAT (all versions)
+
+  # region Turn On Dependabot Alerts (once)
+  # Dependabot alerts are free on every plan, and Renovate reads them to open
+  # vulnerability fix PRs. Creating the repo turns them on (see _tasks); this does the
+  # same for a project created before that. It acts only while the last commit's
+  # .github/settings.yml lacks the header line naming the vulnerability-alerts endpoint,
+  # which the update adds, so it runs once, and a project that turns alerts off
+  # afterwards stays that way. It runs after the update, since Copier renders a
+  # before-stage `when:` without the answers; Copier won't update a dirty repo and
+  # doesn't commit, so the last commit is the project before this update. Without `gh`,
+  # or when the call fails, it prints how to turn them on by hand, so the update still
+  # runs.
+  - command:
+      - "{{ _copier_python }}"
+      - -c
+      - |
+        import shutil, subprocess, sys
+
+        old = subprocess.run(
+            ["git", "show", "HEAD:./.github/settings.yml"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        if old.returncode != 0 or "vulnerability-alerts" in old.stdout:
+            sys.exit(0)
+        manual = (
+            "Settings > Advanced Security > Dependabot alerts, or "
+            "`gh api repos/{owner}/{repo}/vulnerability-alerts -X PUT`"
+        )
+        why = "which Renovate reads to open vulnerability fix PRs"
+        gh = shutil.which("gh")
+        if not gh:
+            print(f"Turn on Dependabot alerts, {why}: {manual}.")
+            sys.exit(0)
+        try:
+            result = subprocess.run(
+                [gh, "api", "repos/{owner}/{repo}/vulnerability-alerts", "-X", "PUT"],
+                capture_output=True, text=True, check=False,
+            )
+        except OSError as error:
+            result = subprocess.CompletedProcess([], 1, "", str(error))
+        if result.returncode == 0:
+            print(f"Turned on Dependabot alerts, {why}.")
+        else:
+            print(
+                f"Couldn't turn on Dependabot alerts ({result.stderr.strip()}). "
+                f"Turn them on by hand: {manual}."
+            )
+    when: "{{ _stage == 'after' and using_github }}"
+  # endregion Turn On Dependabot Alerts (once)
+
+  # region Add Template Topics (once)
+  # A Template project's .github/settings.yml lists the topics that mark it as a Copier
+  # template, and creating the repo applies them; this does the same for a project
+  # created before that. It acts only while the last commit's settings.yml has no
+  # top-level `topics:` list, which the update adds, so it runs once, and a topic removed
+  # afterwards stays removed. It runs after the update for the reason Turn On Dependabot
+  # Alerts does. `gh repo edit --add-topic` keeps the repo's other topics. Without `gh`,
+  # or when the call fails, it prints how to add them by hand, so the update still runs.
+  - command:
+      - "{{ _copier_python }}"
+      - -c
+      - |
+        import re, shutil, subprocess, sys
+
+        old = subprocess.run(
+            ["git", "show", "HEAD:./.github/settings.yml"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        if old.returncode != 0 or re.search(r"(?m)^topics:", old.stdout):
+            sys.exit(0)
+        topics = "ci-cd,copier-template,template"
+        manual = f"`gh repo edit --add-topic {topics}`, or the gear icon beside About"
+        gh = shutil.which("gh")
+        if not gh:
+            print(f"Add the topics that mark this repo as a Copier template: {manual}.")
+            sys.exit(0)
+        try:
+            result = subprocess.run(
+                [gh, "repo", "edit", "--add-topic", topics],
+                capture_output=True, text=True, check=False,
+            )
+        except OSError as error:
+            result = subprocess.CompletedProcess([], 1, "", str(error))
+        if result.returncode == 0:
+            print(f"Added the topics that mark this repo as a Copier template: {topics}.")
+        else:
+            print(
+                f"Couldn't add this repo's topics ({result.stderr.strip()}). "
+                f"Add them by hand: {manual}."
+            )
+    when: "{{ _stage == 'after' and using_github and is_template }}"
+  # endregion Add Template Topics (once)
 
   # region Upstream Change to Changeset Generator (all versions)
   # Writes a changeset for each relevant upstream change, so it reaches this project's
@@ -203,9 +313,61 @@ _migrations:
                 )
                 sys.exit(0)
             run("git", "checkout", "--quiet", version_to, cwd=scratch)
+
+            def subject_summary(subject):
+                subject = re.sub(r"^[A-Za-z]+(\([^)]*\))?!?:\s*", "", subject.strip())
+                return re.sub(r"(\s*\(#\d+\))+\s*$", "", subject).strip().lower()
+
+            # A version on a maintenance line, such as v1.4.3 on release/1.x updating to
+            # main's v2.0.0, isn't an ancestor of version_to, so Knope would find no
+            # baseline tag and list the whole history. The newest release both share,
+            # where the line branched off, is the baseline instead, and the changes the
+            # line already shipped since then (fixes backported from main, matched by
+            # subject without PR numbers) are left out.
+            baseline = version_from
+            shipped = set()
+            from_commit = run(
+                "git", "rev-parse", version_from + "^{commit}", cwd=scratch
+            ).stdout.strip()
+            if run(
+                "git", "merge-base", "--is-ancestor", from_commit, "HEAD",
+                cwd=scratch, check=False,
+            ).returncode:
+                fork = run(
+                    "git", "merge-base", from_commit, "HEAD", cwd=scratch, check=False
+                ).stdout.strip()
+                baseline = fork and run(
+                    "git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*",
+                    "--exclude", "*-*", fork,
+                    cwd=scratch, check=False,
+                ).stdout.strip()
+                if not baseline:
+                    print(
+                        f"Note: {version_from} and {version_to} share no release, so "
+                        "no changesets were generated for this update."
+                    )
+                    sys.exit(0)
+                shipped = {
+                    subject_summary(subject)
+                    for subject in run(
+                        "git", "log", "--format=%s", f"{fork}..{from_commit}",
+                        cwd=scratch,
+                    ).stdout.splitlines()
+                }
             for tag in tags:
-                if tag != version_from:
+                if tag != baseline:
                     run("git", "tag", "-d", tag, cwd=scratch, check=False)
+            # Knope collects a stable release's changes from the last stable tag, so
+            # from a prerelease it would repeat every change since the release before
+            # it, which this project already has. The prerelease's stable base version
+            # (v1.0.1 for v1.0.1-beta.0) on the same commit makes it the baseline.
+            prerelease = re.fullmatch(r"(v?\d+\.\d+\.\d+)-.+", baseline)
+            if prerelease:
+                run(
+                    "git", "tag", prerelease.group(1), version_from + "^{commit}",
+                    cwd=scratch,
+                )
+                run("git", "tag", "-d", version_from, cwd=scratch)
 
             # Emptied first: compute-upstream-bump works from tags and commits, not the
             # changelog, so nothing is lost, and the new entry is then the only one in
@@ -324,6 +486,9 @@ _migrations:
                     elif entries:
                         entries[-1] += " " + line.strip()
                 for entry in entries:
+                    summary = re.sub(r"(\s*\(#\d+\))+\s*$", "", entry).strip().lower()
+                    if summary in shipped:
+                        continue
                     entry = attribute(entry.strip())
                     ref = re.search(r"#(\d+)", entry)
                     ident = (
@@ -349,8 +514,34 @@ _migrations:
       - "{{ _version_to }}"
       - "{{ _copier_conf.src_path }}"
       - "{{ _src_path }}"
-    when: "{{ _stage == 'after' }}"
+    when: "{{ _stage == 'after' and releases }}"
   # endregion Upstream Change to Changeset Generator (all versions)
+
+  # region Relock mise (all versions)
+  # Rewrites mise.lock, mise.ci.lock, and .mise/locks/ from the merged mise.toml, so
+  # they match the pins the update wrote; CI installs from them with --locked.
+  # _skip_if_exists keeps them out of the update's merge. It runs `mise lock` as
+  # mise.toml's lock task does, not through `mise run`, which would install every tool
+  # first. MISE_TRUSTED_CONFIG_PATHS trusts the project's config for this one call,
+  # since mise refuses an untrusted one outside a terminal. A failure doesn't stop
+  # Copier: a conflict in mise.toml or a missing mise leaves the lockfiles for `mise run
+  # lock` to update. The copy-time task in _tasks reuses this command.
+  - command: &mise_lock_command
+      - "{{ _copier_python }}"
+      - -c
+      - |
+        import os, shutil, subprocess, sys
+
+        hint = "then run `mise run lock` and commit mise.lock, mise.ci.lock, and .mise/locks/."
+        mise = shutil.which("mise")
+        if not mise:
+            print("mise isn't installed, so its lockfiles weren't updated. Install mise, " + hint)
+            sys.exit(0)
+        env = {**os.environ, "MISE_ENV": "ci", "MISE_TRUSTED_CONFIG_PATHS": os.getcwd()}
+        if subprocess.run([mise, "lock"], env=env).returncode:
+            print("mise couldn't update its lockfiles. Resolve any conflict in mise.toml, " + hint)
+    when: "{{ _stage == 'after' }}"
+  # endregion Relock mise (all versions)
 # endregion Migrations
 
 # region Pre-Question Computed Values
@@ -403,11 +594,6 @@ repo_setup_actions:
           {%- set gh_auth_check = ('gh api user --jq .login && echo GH_AUTHED' | shell()) -%}
           {%- if 'GH_AUTHED' not in gh_auth_check -%}
             GitHub CLI ('gh') is installed but not authenticated. Run 'gh auth login', then try again.
-          {%- elif repo_setup_actions == 'Create Repo' -%}
-            {%- set knope_check = ('knope --version && echo KNOPE_INSTALLED' | shell()) -%}
-            {%- if 'KNOPE_INSTALLED' not in knope_check -%}
-              Knope ('knope') is not installed or not on PATH. Install it (see https://knope.tech/), then try again.
-            {%- endif -%}
           {%- endif -%}
         {%- endif -%}
       {%- elif developer_platform == 'Azure DevOps' -%}
@@ -422,11 +608,6 @@ repo_setup_actions:
             {%- set az_auth_check = ('az account show && echo AZ_AUTHED' | shell()) -%}
             {%- if 'AZ_AUTHED' not in az_auth_check -%}
               Azure CLI is installed but not logged in. Run 'az login', then try again.
-            {%- elif repo_setup_actions == 'Create Repo' -%}
-              {%- set knope_check = ('knope --version && echo KNOPE_INSTALLED' | shell()) -%}
-              {%- if 'KNOPE_INSTALLED' not in knope_check -%}
-                Knope ('knope') is not installed or not on PATH. Install it (see https://knope.tech/), then try again.
-              {%- endif -%}
             {%- endif -%}
           {%- endif -%}
         {%- endif -%}
@@ -501,6 +682,25 @@ extensible_template:
   default: "{{ project_initialized | default(false) }}"
   when: "{{ project_type == 'Template' }}"
 
+# Asked on a new copy only; an existing Template project keeps both platforms until it
+# sets this with `copier update --data template_offers_azdo=false`.
+template_offers_azdo:
+  type: bool
+  help: |-
+    Can projects made from this template use Azure DevOps? No makes every project a GitHub project, and leaves Azure DevOps out of this template's copier.yml, template/, and docs.
+  ask: "{{ not project_initialized }}"
+  default: true
+  when: "{{ project_type == 'Template' }}"
+
+# Every project releases: a Standard project is a chart, which each release versions and
+# publishes, so this template never asks.
+releases:
+  type: bool
+  help: |-
+    Does this project publish versioned releases? No leaves out the release tooling (Knope, CHANGELOG.md, the release workflow or pipeline, and the lifecycle question), for a repo that deploys or configures something instead of shipping it.
+  default: true
+  when: false
+
 project_name:
   type: str
   help: The project's display name; capitals and spaces are fine.
@@ -560,7 +760,7 @@ license:
 zensical_target:
   type: str
   help: |-
-    Where to publish the docs.
+    Where to publish the docs. None keeps docs/ as Markdown in the repo, with no site.
   ask: "{{ not project_initialized }}"
   choices:
     GitHub Pages:
@@ -571,6 +771,12 @@ zensical_target:
         {%- endif %}
     docs-site Directory in Repo:
       value: docs-site Directory in Repo
+    None:
+      value: None
+      validator: |-
+        {%- if project_type | default('Standard') == 'Template' -%}
+          Not Supported on Template projects: choose GitHub Pages or docs-site Directory in Repo
+        {%- endif %}
   default: |-
     {%- if developer_platform == 'Azure DevOps' -%}
       docs-site Directory in Repo
@@ -587,6 +793,7 @@ lifecycle:
     - Beta
     - Stable
     - Inactive
+  when: "{{ releases }}"
   validator: |-
     {%- set _rank = {"Pre-Alpha": 0, "Alpha": 1, "Beta": 2, "Stable": 3} -%}
     {%- if lifecycle_previous in _rank and lifecycle in _rank and _rank[lifecycle] < _rank[lifecycle_previous] -%}
@@ -602,6 +809,33 @@ code_coverage:
   type: bool
   help: Publish code coverage through Codecov (GitHub) or Azure Pipelines (Azure DevOps). This publishes a Cobertura coverage.xml from the repo root; your test command produces it.
   default: false
+
+template_update_alerts:
+  type: bool
+  help: |-
+    Send a notification through Apprise when the parent template publishes a new release? No leaves out Monthly Maintenance's Copier Update Check job, for a project that doesn't keep up with the template; you can still run `mise run copier-update` whenever you choose.
+  default: true
+
+# A GitHub project with neither update alerts nor code coverage reads no secrets, so it
+# isn't asked, and keeps the default.
+secrets_store:
+  type: str
+  help: |-
+    Where CI reads its secrets. Platform Secrets keeps them as GitHub Actions secrets or Azure Pipelines variables; Azure Key Vault reads them from a vault at run time, signing in with a federated identity; a settings file, key-vault-settings, names the vault and how to reach it.
+  choices:
+    - Platform Secrets
+    - Azure Key Vault
+  default: Platform Secrets
+  when: "{{ developer_platform == 'Azure DevOps' or template_update_alerts or code_coverage }}"
+
+# Defaults to no on a new copy and to yes for an existing project, which got these PRs
+# before this question existed, so every existing project answers it once on its next
+# update.
+renovate_parent_dependencies:
+  type: bool
+  help: |-
+    Should Renovate open PRs for the dependencies this project inherits from its parent template? No leaves them to template updates, which bring the same bumps without conflicting with them; yes keeps every pin current between updates.
+  default: "{{ project_initialized | default(false) }}"
 # endregion Questions
 
 # region Helm Chart Questions
@@ -737,6 +971,36 @@ is_extensible:
     {%- endif %}
   when: false
 
+# Whether this project's files cover a platform: the one it runs on, or, in a template,
+# every platform its projects can choose (Azure DevOps only with template_offers_azdo).
+# Gate platform content on these, not on using_github or using_azdo alone, so a
+# template carries each platform's files and docs that its projects can use.
+covers_github:
+  type: bool
+  default: |-
+    {%- if using_github or is_template -%}
+      true
+    {%- endif %}
+  when: false
+
+covers_azdo:
+  type: bool
+  default: |-
+    {%- if using_azdo or (is_template and template_offers_azdo) -%}
+      true
+    {%- endif %}
+  when: false
+
+# Lints and formats this project's Python with Ruff. A template whose projects are
+# Python code changes the default to true.
+using_ruff:
+  type: bool
+  default: |-
+    {%- if is_template -%}
+      true
+    {%- endif %}
+  when: false
+
 lifecycle_is_pre_stable:
   type: bool
   default: |-
@@ -761,6 +1025,15 @@ should_set_repo_settings:
     {%- endif %}
   when: false
 
+# Whether the project builds a docs site at all; with None, docs/ stays as Markdown.
+using_zensical:
+  type: bool
+  default: |-
+    {%- if zensical_target != 'None' -%}
+      true
+    {%- endif %}
+  when: false
+
 zensical_ghpages:
   type: bool
   default: |-
@@ -769,34 +1042,67 @@ zensical_ghpages:
     {%- endif %}
   when: false
 
-zensical_repo:
+# Whether the GitHub Pages site keeps a version per release, through mike. Without
+# releases, there's one version to publish, so the site deploys without mike.
+docs_versioned:
   type: bool
   default: |-
-    {%- if zensical_target == 'docs-site Directory in Repo' or using_azdo -%}
+    {%- if zensical_ghpages and releases -%}
       true
     {%- endif %}
   when: false
 
-# Where this project's own docs pages are published: `<url><page><suffix>`. A
-# section index page is `<url><section>/index.html` under either target.
+using_key_vault:
+  type: bool
+  default: |-
+    {%- if secrets_store == 'Azure Key Vault' -%}
+      true
+    {%- endif %}
+  when: false
+
+# The secrets CI reads, by the names the workflows and pipelines expect, whether from
+# Key Vault or the platform's own secrets. Azure DevOps always needs both: its Renovate
+# job notifies through Apprise too.
+key_vault_secrets:
+  type: yaml
+  default: |-
+    {%- if developer_platform == 'Azure DevOps' -%}
+      [APPRISE_URL, GITHUB_COM_TOKEN]
+    {%- else -%}
+      [{{ ((['APPRISE_URL'] if template_update_alerts else []) + (['CODECOV_TOKEN'] if code_coverage else [])) | join(', ') }}]
+    {%- endif %}
+  when: false
+
+zensical_repo:
+  type: bool
+  default: |-
+    {%- if zensical_target == 'docs-site Directory in Repo' or (using_azdo and using_zensical) -%}
+      true
+    {%- endif %}
+  when: false
+
+# Where this project's own docs pages are published (with no site, its docs/ Markdown):
+# `<url><page><suffix>`. A section index page is `<url><section>/index.html` on a site.
 docs_url:
   type: str
   default: |-
     {%- if zensical_ghpages -%}
-      https://{{ github_repo_owner }}.github.io/{{ repo_name }}/latest/
-    {%- else -%}
+      https://{{ github_repo_owner }}.github.io/{{ repo_name }}/{{ 'latest/' if releases else '' }}
+    {%- elif using_zensical -%}
       docs-site/
+    {%- else -%}
+      docs/
     {%- endif %}
   when: false
 
 docs_page_suffix:
   type: str
-  default: "{{ '/' if zensical_ghpages else '.html' }}"
+  default: "{{ '/' if zensical_ghpages else ('.html' if using_zensical else '.md') }}"
   when: false
 
 # The GitHub Pages site root, for links to the docs as a whole (README, repo
-# homepage). It redirects to the current version, so unlike docs_url it doesn't
-# depend on the versioning scheme's path layout.
+# homepage). On a versioned site it redirects to the current version, so unlike
+# docs_url it doesn't depend on the versioning scheme's path layout.
 docs_root:
   type: str
   default: "{{ 'https://' ~ github_repo_owner ~ '.github.io/' ~ repo_name ~ '/' if zensical_ghpages else '' }}"
@@ -825,11 +1131,20 @@ setup_checklist:
     - [ ] Add or remove badges at the top of README.md.
     - [ ] Replace docs/assets/images/readme-logo.png with your own logo, or remove that section from README.md.
     - [ ] Replace docs/assets/images/readme-screenshot.png with a screenshot of your project, or remove that section from README.md.
-    - [ ] Set the required secrets: run `mise run provision-secrets`, or see {{ parent_template_docs_url }}reference/token-permissions{{ parent_template_docs_suffix }}.
+    {%- if using_key_vault %}
+    - [ ] Give CI access to your Azure Key Vault{% if using_github %} through an Entra app with federated credentials{% else %} through a workload identity service connection{% endif %}, and fill in {{ '.github/actions/key-vault-settings/action.yml' if using_github else '.azurepipelines/templates/key-vault-settings.yml' }}: see {{ parent_template_docs_url }}secret-management/azure-key-vault{{ parent_template_docs_suffix }}.
+    - [ ] Add the secrets to the vault: {{ key_vault_secrets | join(', ') }}, each under its name in {{ '.github/actions/key-vault-settings/action.yml' if using_github else '.azurepipelines/templates/key-vault-settings.yml' }}. See {{ parent_template_docs_url }}reference/token-permissions{{ parent_template_docs_suffix }} for each value.
+    {%- elif key_vault_secrets %}
+    - [ ] Set the required secrets: run `mise run provision-secrets`, or see {{ parent_template_docs_url }}secret-management/platform-secrets{{ parent_template_docs_suffix }}.
+    {%- endif %}
     {%- if using_github %}
     - [ ] If the Renovate GitHub App only has access to selected repositories, add this one.
     - [ ] When Renovate opens its **Dependency Dashboard** issue, pin it (**Pin issue** in the sidebar) to keep it at the top of the Issues tab.
+    {#- Remove once GitHub's API can turn them on: https://github.com/postmodern-templates/repo-template/issues/1432 #}
+    - [ ] In **Settings > Advanced Security > Dependabot**, turn on **Malware alerts**, so GitHub warns when a dependency is a known malicious package. GitHub's API can't turn them on.
+    {%- if releases %}
     - [ ] On the first release PR, approve its PR Validation run (**Approve and run workflow**); GitHub holds runs on bot-opened PRs until someone approves them.
+    {%- endif %}
     {%- endif %}
     {%- if project_type | default('Standard') == 'Standard' and container_registry_type == 'Azure Container Registry' %}
     {%- if using_github %}
@@ -838,7 +1153,9 @@ setup_checklist:
     - [ ] Give the {{ acr_service_connection }} service connection's identity the AcrPush role on {{ acr_name }}, and permit the Helm (Auto) - Publish Release Chart pipeline to use the connection on its first run. See {{ docs_url }}getting-started/prerequisites{{ docs_page_suffix }}#helm-chart-publishing.
     {%- endif %}
     {%- endif %}
+    {%- if releases %}
     - [ ] Merge the first release PR once PR Validation passes.
+    {%- endif %}
     {%- if is_public and license == 'None' %}
     - [ ] Add a license. Without one, nobody may legally use, copy, modify, or distribute this code without your permission.
     {%- endif %}
@@ -858,58 +1175,56 @@ _tasks:
   # tag (the backfill migration shares this command), so the first release continues
   # from there instead of from 0.0.0.
   - command: *seed_version_from_tag
-    when: "{{ _copier_operation == 'copy' }}"
+    when: "{{ _copier_operation == 'copy' and releases }}"
 
   # Makes nested templates work: every Template project gets an unrendered copy of
   # the parent's template/ directory, read from Copier's own clone of the parent at the
   # version being rendered. A leaf template's copy leaves out the paths gated on
-  # is_template or is_extensible, since its own projects are never templates, and has
-  # those gates folded out of the files it keeps. copytree only adds and overwrites, so
-  # on update this also removes the files the parent deleted or renamed since the
-  # previous version, which it reads from the answers file committed at HEAD.
+  # is_template or is_extensible, since its own projects are never templates. A leaf,
+  # and a template with template_offers_azdo false, get the gates whose values they
+  # fix folded out of their copy, the files already there included; see
+  # fold_gates.py. copytree only adds and overwrites, so on update this also removes
+  # the files the parent deleted or renamed since the previous version, which it reads
+  # from the answers file committed at HEAD.
   - command:
       - "{{ _copier_python }}"
       - -c
       - |
         import importlib.machinery, importlib.util, os, pathlib, re, shutil, subprocess, sys, tempfile
-        src, answers_file, extensible = sys.argv[1:4]
+        src, answers_file, extensible, offers_azdo = sys.argv[1:5]
+        leaf = extensible != "True"
         # Split so Copier doesn't read them as Jinja tags when it renders this task.
         template_only = ("{" + "% if is_template %" + "}", "{" + "% if is_extensible %" + "}")
-        folder = None
-        if extensible != "True":
-            # A leaf's projects are always Standard, so is_template, is_standard, and
-            # is_extensible get folded out of its copy; see the script's docstring.
+        folder = known = None
+        if leaf or offers_azdo != "True":
             scripts = template_only[0] + "scripts{" + "% endif %" + "}"
-            script = template_only[1] + "fold_leaf_gates.py{" + "% endif %" + "}"
+            script = template_only[1] + "fold_gates.py{" + "% endif %" + "}"
             # Its file name ends in the gate, not .py, so name the loader.
             loader = importlib.machinery.SourceFileLoader(
-                "fold_leaf_gates", os.path.join(src, "template", scripts, script)
+                "fold_gates", os.path.join(src, "template", scripts, script)
             )
             folder = importlib.util.module_from_spec(
                 importlib.util.spec_from_loader(loader.name, loader)
             )
             loader.exec_module(folder)
+            known = folder.known_values(leaf=leaf, github_only=offers_azdo != "True")
 
 
         def is_template_only(name):
-            return any(gate in name for gate in template_only)
+            return leaf and any(gate in name for gate in template_only)
 
 
         def skip_template_only(_directory, names):
             return [n for n in names if is_template_only(n)]
 
 
-        def is_stale(name):
-            # In a leaf: a template-only path, or a name that still carries a
-            # project-type gate (from before the template became a leaf).
-            return is_template_only(name) or folder.fold(name) != name
-
-
         def local_path(path):
-            # Where a parent template/ path lives in this project's copy.
+            # Where a parent template/ path lives in this project's copy, or None
+            # when its name folds away.
             if folder is None:
                 return path
-            return "/".join(folder.fold(part) for part in path.split("/"))
+            parts = [folder.fold(part, known) for part in path.split("/")]
+            return None if any(p in ("", ".jinja") for p in parts) else "/".join(parts)
 
         old = subprocess.run(
             ["git", "show", "HEAD:" + answers_file.replace("\\", "/")],
@@ -926,36 +1241,46 @@ _tasks:
                 print("Warning: couldn't diff the parent template from " + old_ref.group(1)
                       + "; files it deleted since then won't be removed from template/.")
             for path in map(local_path, filter(None, diff.stdout.split("\0"))):
-                if os.path.isfile(path):
+                if path and os.path.isfile(path):
                     os.remove(path)
                     parent = os.path.dirname(path)
                     while parent != "template" and os.path.isdir(parent) and not os.listdir(parent):
                         os.rmdir(parent)
                         parent = os.path.dirname(parent)
         if folder and os.path.isdir("template"):
+            # A copy from before the template became a leaf, or stopped offering Azure
+            # DevOps, still has the gates; this project's own files under template/
+            # fold with the parent's.
             for root, dirs, names in os.walk("template"):
                 for name in [*dirs, *names]:
-                    if is_stale(name):
+                    if is_template_only(name):
                         path = os.path.join(root, name)
                         shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
-                dirs[:] = [x for x in dirs if not is_stale(x)]
+                dirs[:] = [x for x in dirs if not is_template_only(x)]
+            folder.fold_directory(pathlib.Path("template"), known)
         # Fold in a staging copy, so the copy over template/ replaces the folded paths.
         with tempfile.TemporaryDirectory() as staging:
             copy = os.path.join(staging, "template")
             shutil.copytree(
-                os.path.join(src, "template"), copy,
-                ignore=None if folder is None else skip_template_only,
+                os.path.join(src, "template"), copy, ignore=skip_template_only
             )
             if folder:
-                folder.fold_directory(pathlib.Path(copy))
+                folder.fold_directory(pathlib.Path(copy), known)
             shutil.copytree(copy, "template", dirs_exist_ok=True)
       - "{{ _copier_conf.src_path }}"
       - "{{ _copier_conf.answers_file }}"
       - "{{ is_extensible }}"
+      - "{{ template_offers_azdo }}"
     when: |-
       {%- if is_template -%}
         true
       {%- endif %}
+
+  # Locks every mise tool on copy, as the Relock mise migration does on each update.
+  # Only on copy: during an update, Copier runs these tasks in the copies it replays
+  # too, and the lockfiles they wrote there would only feed its merge.
+  - command: *mise_lock_command
+    when: "{{ _copier_operation == 'copy' }}"
 
   # Creates GitHub Repo
   - command: >-
@@ -1034,7 +1359,10 @@ _tasks:
       --skip-first-run true
       --org https://dev.azure.com/{{ azdo_org }}/
       --project "{{ azdo_project }}"
-    when: *when_copy_set_repo_settings_azdo
+    when: &when_copy_set_repo_settings_azdo_docs |-
+      {%- if _copier_operation == 'copy' and should_set_repo_settings and using_azdo and zensical_repo -%}
+        true
+      {%- endif %}
 
   # Runs the docs pipeline once, so docs-site/ exists before the first docs PR merges.
   - command: >-
@@ -1042,7 +1370,7 @@ _tasks:
       --name "[{{ repo_name }}] Docs (Auto) - Zensical Build & Commit"
       --org https://dev.azure.com/{{ azdo_org }}/
       --project "{{ azdo_project }}"
-    when: *when_copy_set_repo_settings_azdo
+    when: *when_copy_set_repo_settings_azdo_docs
 
   # Creates Azure Pipeline for test-auto-prvalidation
   - command: >-
@@ -1146,7 +1474,10 @@ _tasks:
       --skip-first-run true
       --org https://dev.azure.com/{{ azdo_org }}/
       --project "{{ azdo_project }}"
-    when: *when_copy_set_repo_settings_azdo
+    when: &when_copy_set_repo_settings_azdo_releases |-
+      {%- if _copier_operation == 'copy' and should_set_repo_settings and using_azdo and releases -%}
+        true
+      {%- endif %}
 
   # Runs the release pipeline once, so the first release PR opens right away.
   - command: >-
@@ -1154,7 +1485,7 @@ _tasks:
       --name "[{{ repo_name }}] Release (Auto) - Prepare & Publish Release"
       --org https://dev.azure.com/{{ azdo_org }}/
       --project "{{ azdo_project }}"
-    when: *when_copy_set_repo_settings_azdo
+    when: *when_copy_set_repo_settings_azdo_releases
 
   # Creates Azure Pipeline for helm-auto-publishrelease, which the release pipeline's
   # completion triggers
@@ -1187,10 +1518,17 @@ _tasks:
       - --yes
       - --repo
       - "{{ github_repo_owner }}/{{ repo_name }}"
-    when: |-
+    when: &when_copy_set_repo_settings_github |-
       {%- if _copier_operation == 'copy' and using_github and repo_setup_actions != 'None' -%}
         true
       {%- endif %}
+
+  # Turns on the dependency graph and Dependabot alerts, free on every plan and
+  # visibility; Renovate reads the alerts to open vulnerability fix PRs. gh-settings has
+  # no field for them. The Turn On Dependabot Alerts migration does the same for a
+  # project created before this task existed.
+  - command: gh api repos/{{ github_repo_owner }}/{{ repo_name }}/vulnerability-alerts -X PUT
+    when: *when_copy_set_repo_settings_github
 
   # Reapplies the github-pages environment. gh-settings applies environments before
   # Pages, and enabling Pages restricts that environment to the default branch, which
@@ -1280,22 +1618,27 @@ _message_after_copy: |-
     Repo setup was skipped, so the pipelines and the PR Validation build policy don't exist yet. Set them up by hand: {{ parent_template_docs_url }}reference/manual-repo-settings{{ parent_template_docs_suffix }}
 
   {% endif -%}
-  {%- if using_github -%}
+  {%- if using_key_vault -%}
+  Before CI works, give it access to your Azure Key Vault, fill in {{ '.github/actions/key-vault-settings/action.yml' if using_github else '.azurepipelines/templates/key-vault-settings.yml' }}, and add these secrets to the vault under the names that file gives them:
+  {%- for name in key_vault_secrets %}
+    - {{ name }}
+  {%- endfor %}
+  See {{ parent_template_docs_url }}secret-management/azure-key-vault{{ parent_template_docs_suffix }}.
+  {%- elif using_github and key_vault_secrets -%}
   Before CI works, add these GitHub Actions secrets (Settings > Secrets and variables > Actions):
-    - APPRISE_URL
-  {%- if code_coverage %}
-    - CODECOV_TOKEN
-  {%- endif %}
-  Run `mise run provision-secrets`, or see {{ parent_template_docs_url }}reference/token-permissions{{ parent_template_docs_suffix }} to set them by hand.
+  {%- for name in key_vault_secrets %}
+    - {{ name }}
+  {%- endfor %}
+  Run `mise run provision-secrets`, or see {{ parent_template_docs_url }}secret-management/platform-secrets{{ parent_template_docs_suffix }} to set them by hand.
   {%- elif using_azdo -%}
   Before CI works, set these as secret variables on the pipelines that use them:
     - APPRISE_URL
     - GITHUB_COM_TOKEN
-  Run `mise run provision-secrets`, or see {{ parent_template_docs_url }}reference/token-permissions{{ parent_template_docs_suffix }} to set them by hand.
+  Run `mise run provision-secrets`, or see {{ parent_template_docs_url }}secret-management/platform-secrets{{ parent_template_docs_suffix }} to set them by hand.
   {%- endif %}
 
 _message_after_update: |-
-  {%- if lifecycle == 'Stable' and current_knope_version_is_pre_1 -%}
+  {%- if releases and lifecycle == 'Stable' and current_knope_version_is_pre_1 -%}
   This project's lifecycle is 'Stable', but it hasn't released 1.0.0. This update pins the
   next release to 1.0.0 in .config/knope-release-override.json; once it's merged to main, the
   release PR proposes 1.0.0.
