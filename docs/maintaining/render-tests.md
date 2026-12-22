@@ -67,3 +67,15 @@ Checks the rendered content and config agree with each other, per `ANSWER_MATRIX
 | --- | --- |
 | `test_answer_matrix_covers_all_choices` | Every choice of every question appears in some `ANSWER_MATRIX` entry |
 | `test_warn_on_unanswered_required_questions` | Warns about a question with no default that no entry answers |
+
+## `tests/test_helm.py`
+
+Checks the chart and release automation this template gives its Standard projects, which are
+charts.
+
+| Test | Checks |
+| --- | --- |
+| `test_knope_versions_the_chart` | Knope's `versioned_files` regex finds `Chart.yaml`'s `version` line, and nothing else such as `appVersion`, at the version Knope starts from |
+| `test_release_dispatches_chart_publish` | A GitHub project's release workflow dispatches Helm (Auto): Publish Release Chart, with `actions: write`, and that workflow pushes to the configured registry path with `id-token: write` |
+| `test_release_pipeline_triggers_chart_publish` | An Azure DevOps project's chart pipeline follows the release pipeline by its registered name, and pushes to the configured registry path through `acr_service_connection` |
+| `test_helm_tasks_pass_only_known_flags` | A Template project's Helm integration-test tasks pass only flags the script accepts, with the Azure DevOps pair only where the template covers Azure DevOps |
