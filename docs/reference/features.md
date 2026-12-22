@@ -37,6 +37,10 @@ Optionally (via [`agent_instructions`](template-questions.md#agent_instructions-
 
 Optionally (via [`code_coverage`](template-questions.md#code_coverage-yes-no)), PR validation publishes a Cobertura `coverage.xml` from the repo root to [Codecov](https://about.codecov.io/) on GitHub, or to Azure Pipelines' built-in coverage reporting on Azure DevOps. Your own test command produces the file.
 
+### Azure Key Vault Secrets
+
+Optionally (via [`secrets_store`](template-questions.md#secrets_store-platform-secrets-azure-key-vault)), CI reads its secrets from an Azure Key Vault at run time instead of from platform secrets, signing in through a federated identity, so no Azure credential is stored on either platform. See [Azure Key Vault](../secret-management/azure-key-vault.md).
+
 ## Repository Management
 
 - Creation of new repos and branches
@@ -49,9 +53,10 @@ Optionally (via [`code_coverage`](template-questions.md#code_coverage-yes-no)), 
   App](https://github.com/marketplace/renovate/) on GitHub, a self-hosted scheduled pipeline on
   Azure DevOps
 - `mise run renovate-lookup`, a local Renovate dry run that shows which dependencies it detects before you push
-- A monthly repo health check that link-checks the whole repo
+- Locked tool installs: `mise.lock` records each mise tool's download and checksum, CI installs with `--locked`, and each Renovate PR is relocked before it's validated (by a workflow on GitHub, by Renovate's own run on Azure DevOps)
+- A monthly repo health check that link-checks the whole repo and checks each pinned tool version against [OSV.dev](https://osv.dev/) with `mise audit`
 - On GitHub, each scheduled workflow re-enables itself on each scheduled run, so GitHub doesn't disable it after 60 days without repo activity
-- Notifications via [Apprise](https://github.com/caronc/apprise) (Slack, Teams, email, and many more) when a template update is available, plus on Azure DevOps when Renovate opens PRs and when a docs PR merges or needs attention; `mise run provision-secrets` sets the secrets these need (see [Secrets and Tokens](token-permissions.md))
+- Notifications via [Apprise](https://github.com/caronc/apprise) (Slack, Teams, email, and many more) when a template update is available (with `template_update_alerts`), plus on Azure DevOps when Renovate opens PRs and when a docs PR merges or needs attention; `mise run provision-secrets` sets the secrets these need (see [Secrets and Tokens](token-permissions.md))
 
 ## Documentation
 
@@ -60,19 +65,22 @@ Documentation is set up with [Zensical](https://zensical.org/), the successor to
 - Multiple choices of documentation target:
     - GitHub Pages: built and versioned for each release, keeping earlier versions
     - A `docs-site` folder in the repo: rendered HTML for offline use, rebuilt from the latest `main`
+    - None (Standard projects only): no site; `docs/` stays as Markdown in the repo
 - Local preview via `mise run docs-server`
-- Starter pages for prerequisites, releasing, updating from the parent template, secrets, and manual repo settings
+- Fonts served from the docs site itself, so readers' browsers never contact Google
+- Starter pages for prerequisites, branching, releasing, updating from the parent template, secrets, and manual repo settings
 
 ## Code Management and Formatting
 
 - Repo-local dev tool installation via [mise](https://github.com/jdx/mise), with tool caches kept under `.cache/`; see [Development](../maintaining/development.md)
 - Linting and formatting on every commit via [prek](https://prek.j178.dev/):
     - Commit message linting via [committed](https://github.com/crate-ci/committed)
-    - GitHub Actions linting via [actionlint](https://github.com/rhysd/actionlint)
+    - GitHub Actions linting and security checks via [jactionlint](https://github.com/jdx/jactionlint)
     - `.github/settings.yml` validation via [gh-settings](https://github.com/noirbizarre/gh-settings) (GitHub only); PR Validation also reminds you to apply a changed file after merging
     - Link checking via [lychee](https://github.com/lycheeverse/lychee)
     - Markdown linting via [rumdl](https://github.com/rvben/rumdl)
     - Python linting and formatting via [Ruff](https://github.com/astral-sh/ruff) (Template projects only)
+    - Secret scanning via [betterleaks](https://github.com/betterleaks/betterleaks), which also runs in PR Validation; see [Secret Management](../secret-management/index.md#keeping-secrets-out-of-the-repo)
     - Shell script linting via [ShellCheck](https://github.com/koalaman/shellcheck)
     - Spell checking via [typos](https://github.com/crate-ci/typos)
     - TOML linting and formatting via [Tombi](https://github.com/tombi-toml/tombi)
@@ -81,10 +89,11 @@ Documentation is set up with [Zensical](https://zensical.org/), the successor to
 
 ## CI/CD
 
-- PR validation: the PR title must be a [Conventional Commit](https://www.conventionalcommits.org/), and prek runs against every file the PR changes
+- PR validation: the PR title must be a [Conventional Commit](https://www.conventionalcommits.org/), and prek runs against every file the PR changes, or every file when a tool pin or tool config changes (link checks run on every file only when lychee's own pin or config changes)
 - Version number calculation, changelog updating, releasing, and tagging via
   [Knope](https://knope.tech/): each push to `main` updates a release PR, and merging it publishes the release; see [Releasing](../maintaining/releasing.md)
 - A manually triggered prerelease (alpha, beta, or rc) workflow/pipeline
+- Maintenance lines (`release/<major>.x` branches) that release fixes for an older major with their own release PR; see [Branching](../maintaining/branching.md#maintenance-lines)
 - On GitHub, third-party actions are pinned to commit SHAs, and Renovate keeps those pins current
 
 ## Helm Chart Publishing

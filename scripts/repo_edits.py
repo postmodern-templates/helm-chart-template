@@ -6,6 +6,7 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,8 +16,99 @@ from console import run, say
 # files a PR changes, so pinning it doesn't change what the pin's own PR runs.
 OLD_TYPOS = "1.50.3"
 
+# A pin in copier's `with` list in mise.toml, which only a custom regex manager tracks:
+# Renovate never relocks mise after such a bump, so its PR checks the relock that
+# follows, by Maint (Auto): Relock mise on Renovate Branches on GitHub and by
+# renovate.json's postUpgradeTasks on Azure DevOps.
+OLD_EXTRA_PACKAGE = "jinja2-shell-extension"
+OLD_EXTRA_PIN = f"{OLD_EXTRA_PACKAGE}==2.1.0"
+
+# The commit message Maint (Auto): Relock mise on Renovate Branches gives its relock.
+RELOCK_COMMIT = "chore(deps): relock mise tools"
+
+# What jdx/mise-action logs when it installs from mise.lock.
+MISE_ACTION_LOCKED_MESSAGE = (
+    "Detected a mise lock file, running `mise install --locked`"
+)
+
+# What templates/setup-mise.yml's Run 'mise install' step logs when it installs from
+# mise.lock.
+SETUP_MISE_LOCKED_MESSAGE = "mise install --locked"
+
+# A pinned package with published fixes for known vulnerabilities, so Renovate's OSV
+# alerts open a [security] PR for it. jinja2 2.11.2 has several, the first fixed in
+# 2.11.3 (CVE-2020-28493).
+VULNERABLE_PACKAGE = "jinja2"
+VULNERABLE_PIN = f"{VULNERABLE_PACKAGE}==2.11.2"
+
+# A pinned package whose GitHub repository is archived, so Monthly Maintenance's
+# abandoned dependencies check reports it. 6.0.1 is its last release, so Renovate
+# proposes no update for it.
+ABANDONED_PACKAGE = "pytest-runner"
+ABANDONED_PIN = f"{ABANDONED_PACKAGE}==6.0.1"
+ABANDONED_REPO = "pytest-dev/pytest-runner"
+
 # Repo B's branch for checking that the Copier Update Check detects a newer release.
 OLDER_VERSION_BRANCH = "integration-test/older-recorded-version"
+
+# Repo A's maintenance lines: OLD_LINE releases a fix after main reaches 1.0.0, and
+# NEW_LINE takes a breaking change its release PR must refuse. MISNAMED_LINE matches the
+# release workflows' `release/*` trigger without being named release/<major>.x.
+OLD_LINE = "release/0.x"
+NEW_LINE = "release/1.x"
+MISNAMED_LINE = "release/integration-test"
+
+# Repo A's branch for checking that the Repo Health Check fails on a broken link, and
+# the link it adds, which httpbin answers with a 404 on every request.
+BROKEN_LINK_BRANCH = "integration-test/broken-link"
+BROKEN_LINK_URL = "https://httpbin.org/status/404"
+
+# The Repo Health Check's two steps, and what its audit step logs when `mise audit`
+# finds an advisory against a pinned tool ("1 known vulnerability", "2 known
+# vulnerabilities").
+LINK_CHECK_STEP = "Check for Broken Links"
+TOOL_AUDIT_STEP = "Check Tools for Vulnerabilities"
+TOOL_AUDIT_REPORT = re.compile(r"\d+ known (?:vulnerability|vulnerabilities)")
+
+# Repo B's branch for the PR that checks PR Validation still passes after the update,
+# and the PR's title and description.
+POST_UPDATE_BRANCH = "integration-test/post-update-check"
+POST_UPDATE_TITLE = "chore: integration test post-update check"
+POST_UPDATE_BODY = (
+    "Integration test: confirms PR Validation still works after `copier update`."
+)
+
+# Repo A's branch for checking that a docs change reaches the docs site, and the line
+# it adds to docs/index.md.
+DOCS_CHANGE_BRANCH = "integration-test/docs-change"
+DOCS_CHANGE_TEXT = "Integration test docs change."
+
+# What PR Validation's Run Prek Tests step logs when a PR changes a mise config or a
+# .config/ file, such as Renovate's typos bump, before running prek on every file.
+PREK_ALL_FILES_MESSAGE = (
+    "A mise config or .config/ file changed; running prek on every file."
+)
+
+
+def push_post_update_branch(dest: str) -> None:
+    """Push POST_UPDATE_BRANCH from Repo B's main, changing one scratch file.
+
+    A verify-update run that stops partway leaves the branch behind, locally and on the
+    remote, and a finished run leaves the file on main. So this resets the branch to
+    main, writes the time into the file so every run changes it, and force-pushes, and a
+    rerun works.
+    """
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "pull", cwd=dest)
+    run("git", "switch", "-C", POST_UPDATE_BRANCH, cwd=dest)
+    Path(dest, "INTEGRATION_TEST_POST_UPDATE.md").write_text(
+        "# Integration Test Scratch File\n\nSafe to ignore or delete. Written "
+        f"{time.strftime('%Y-%m-%d %H:%M:%S')}.\n",
+        newline="\n",
+    )
+    run("git", "add", "-A", cwd=dest)
+    run("git", "commit", "-m", POST_UPDATE_TITLE, cwd=dest)
+    run("git", "push", "--force", "-u", "origin", POST_UPDATE_BRANCH, cwd=dest)
 
 
 def local_clone_dir(repo_name: str) -> str:
@@ -149,7 +241,7 @@ def remove_clones(clones: list[Path]) -> int:
 
 
 def let_renovate_bump_typos(repo: Path) -> None:
-    """Pin typos to an old release, and let Renovate bump it, and only it, at any time.
+    """Pin typos to an old release, and let Renovate bump it at any time.
 
     renovate.json otherwise lets Renovate open PRs only in its monthly window, so a run
     at any other time would have nothing to show. Lifting the window for every
@@ -181,6 +273,73 @@ def let_renovate_bump_typos(repo: Path) -> None:
     if count != 1:
         raise ValueError("mise.toml has no typos pin to change")
     tools.write_text(text, encoding="utf-8", newline="\n")
+
+
+def let_renovate_bump_extra(repo: Path) -> None:
+    """Pin copier's extra to an old release, and let Renovate bump it at any time.
+
+    Runs after let_renovate_bump_typos(), whose rules turn every other update off.
+
+    Raises:
+        ValueError: if mise.toml has no pin of the extra to change.
+
+    """
+    config_path = repo / "renovate.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["packageRules"] = [
+        *config.get("packageRules", []),
+        {"matchDepNames": [OLD_EXTRA_PACKAGE], "enabled": True},
+    ]
+    config_path.write_text(
+        json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+
+    tools = repo / "mise.toml"
+    text, count = re.subn(
+        rf'"{re.escape(OLD_EXTRA_PACKAGE)}==[^"]+"',
+        f'"{OLD_EXTRA_PIN}"',
+        tools.read_text(encoding="utf-8"),
+    )
+    if count != 1:
+        raise ValueError(f"mise.toml has no {OLD_EXTRA_PACKAGE} pin to change")
+    tools.write_text(text, encoding="utf-8", newline="\n")
+
+
+def relock(repo: Path) -> None:
+    """Relock mise after the other edits change its pins.
+
+    PR Validation installs with --locked, which fails on a pin mise.lock lacks.
+    MISE_ENV=ci locks mise.ci.toml too, as the project's lock task does, and the clone
+    is trusted for this one call, since mise refuses an untrusted config outside a
+    terminal.
+    """
+    run(
+        "mise", "lock",
+        cwd=str(repo),
+        env={"MISE_ENV": "ci", "MISE_TRUSTED_CONFIG_PATHS": str(repo)},
+    )  # fmt: skip
+
+
+def add_flagged_dependencies(repo: Path) -> None:
+    """Pin a vulnerable and an abandoned package in requirements.txt for Renovate.
+
+    Runs after let_renovate_bump_typos(), whose rules turn every other update off.
+    A vulnerability fix opens its PR whatever the schedule, so the vulnerable pin
+    checks that Renovate's OSV alerts work on the platform; the abandoned pin checks
+    Monthly Maintenance's abandoned dependencies check.
+    """
+    (repo / "requirements.txt").write_text(
+        f"{VULNERABLE_PIN}\n{ABANDONED_PIN}\n", encoding="utf-8", newline="\n"
+    )
+    config_path = repo / "renovate.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["packageRules"] = [
+        *config.get("packageRules", []),
+        {"matchFileNames": ["requirements.txt"], "enabled": True},
+    ]
+    config_path.write_text(
+        json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def skip_template_docs_links(repo: Path, docs_root: str) -> None:
@@ -237,6 +396,56 @@ def add_coverage_fixture(repo: Path) -> None:
     (repo / "coverage.xml").write_text(COVERAGE_FIXTURE, encoding="utf-8", newline="\n")
 
 
+def add_docs_change(repo: Path) -> None:
+    """Append DOCS_CHANGE_TEXT to docs/index.md, for a docs-change PR's edit."""
+    with (repo / "docs" / "index.md").open("a", encoding="utf-8", newline="\n") as page:
+        page.write(f"\n{DOCS_CHANGE_TEXT}\n")
+
+
+def push_broken_link(dest: str) -> str:
+    """Push a branch off main whose README.md links to BROKEN_LINK_URL.
+
+    Recreates the branch and force-pushes it, so a rerun against the same repo works.
+
+    Returns:
+        The branch's name.
+
+    """
+    run("git", "checkout", "main", cwd=dest)
+    run("git", "pull", cwd=dest)
+    run("git", "switch", "-C", BROKEN_LINK_BRANCH, cwd=dest)
+    with Path(dest, "README.md").open("a", encoding="utf-8", newline="\n") as readme:
+        readme.write(f"\n[Broken link]({BROKEN_LINK_URL})\n")
+    # The clone's prek hooks would reject the broken link locally; it has to reach the
+    # Repo Health Check this tests.
+    run("git", "commit", "--no-verify", "-am", "docs: add a broken link", cwd=dest)
+    run("git", "push", "--force", "-u", "origin", BROKEN_LINK_BRANCH, cwd=dest)
+    return BROKEN_LINK_BRANCH
+
+
+def source_head(source: str) -> str:
+    """Return the commit at the template source's HEAD.
+
+    A run copies and checks at this commit, not at "HEAD": a merge to the source during
+    the run would otherwise move what each `copier` call resolves "HEAD" to.
+
+    Returns:
+        The full commit hash.
+
+    Raises:
+        SystemExit: If git can't read the source's HEAD.
+
+    """
+    result = run(
+        "git", "ls-remote", source.removeprefix("git+"), "HEAD",
+        check=False, capture=True,
+    )  # fmt: skip
+    fields = result.stdout.split()
+    if result.returncode != 0 or not fields:
+        raise SystemExit(f"Couldn't read HEAD from {source}.")
+    return fields[0]
+
+
 def template_docs_root(source: str) -> str | None:
     """Return where a GitHub-hosted template publishes its docs, as docs_base() does.
 
@@ -255,17 +464,21 @@ def prepare_repo_a(source: str) -> Callable[[Path], None]:
     """Return the edit that sets Repo A up for the run's checks.
 
     Returns:
-        A function that applies let_renovate_bump_typos(), add_coverage_fixture(),
-        and, for a template that publishes its docs, skip_template_docs_links().
+        A function that applies let_renovate_bump_typos(), let_renovate_bump_extra(),
+        add_flagged_dependencies(), add_coverage_fixture(), and, for a template that
+        publishes its docs, skip_template_docs_links(), then relock().
 
     """
     docs_root = template_docs_root(source)
 
     def edit(repo: Path) -> None:
         let_renovate_bump_typos(repo)
+        let_renovate_bump_extra(repo)
+        add_flagged_dependencies(repo)
         add_coverage_fixture(repo)
         if docs_root:
             skip_template_docs_links(repo, docs_root)
+        relock(repo)
 
     return edit
 
@@ -334,3 +547,90 @@ def push_older_recorded_version(dest: str, source: str, tag: str) -> str:
     run("git", "push", "-u", "origin", OLDER_VERSION_BRANCH, cwd=dest)
     run("git", "switch", "main", cwd=dest)
     return OLDER_VERSION_BRANCH
+
+
+def newest_stable_tag(dest: str, major: int) -> str:
+    """Fetch `dest`'s tags, then return the newest `vX.Y.Z` tag of `major`.
+
+    Returns:
+        The tag, or "" if `major` has no stable release.
+
+    """
+    run("git", "fetch", "--tags", "--force", "origin", cwd=dest)
+    tags = run("git", "tag", "-l", f"v{major}.*", capture=True, cwd=dest).stdout.split()
+    stable = [tag for tag in tags if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+    return max(
+        stable,
+        key=lambda tag: tuple(int(part) for part in tag[1:].split(".")),
+        default="",
+    )
+
+
+def next_patch(tag: str) -> str:
+    """Return the version one patch after `tag`, such as 0.2.1 for v0.2.0.
+
+    Returns:
+        The version, without a `v`.
+
+    """
+    major, minor, patch = tag.removeprefix("v").split(".")
+    return f"{major}.{minor}.{int(patch) + 1}"
+
+
+def push_branch_at(dest: str, branch: str, ref: str) -> None:
+    """Push a new branch named `branch` to `dest`'s remote at `ref`'s commit."""
+    commit = run(
+        "git", "rev-parse", f"{ref}^{{commit}}", capture=True, cwd=dest
+    ).stdout.strip()
+    run("git", "push", "origin", f"{commit}:refs/heads/{branch}", cwd=dest)
+
+
+def start_release_line(dest: str, major: int) -> None:
+    """Start release/<major>.x with the project's own `mise run start-release-line`.
+
+    The clone is trusted for this one call, since mise refuses an untrusted config
+    outside a terminal.
+    """
+    run(
+        "mise", "run", "start-release-line", str(major),
+        cwd=dest,
+        env={"MISE_TRUSTED_CONFIG_PATHS": dest},
+    )  # fmt: skip
+
+
+def tag_on_branch(dest: str, tag: str, branch: str) -> bool:
+    """Report whether `tag`'s commit is in the history of `branch` on `dest`'s remote.
+
+    Returns:
+        True if the tag's commit is `branch`'s tip or one of its ancestors.
+
+    """
+    run("git", "fetch", "--tags", "--force", "origin", cwd=dest)
+    return (
+        run(
+            "git", "merge-base", "--is-ancestor", f"{tag}^{{commit}}",
+            f"origin/{branch}",
+            check=False, cwd=dest,
+        ).returncode
+        == 0
+    )  # fmt: skip
+
+
+def pin_release(version: str) -> Callable[[Path], None]:
+    """Return an edit that pins the next release to `version`.
+
+    It sets `.config/knope-release-override.json`'s version, as `mise run
+    set-lifecycle` does when a project turns Stable.
+
+    Returns:
+        The edit, for open_pr_wait_and_merge().
+
+    """
+
+    def edit(repo: Path) -> None:
+        path = repo / ".config" / "knope-release-override.json"
+        override = json.loads(path.read_text(encoding="utf-8"))
+        override["version"] = version
+        path.write_text(json.dumps(override, indent=2) + "\n", newline="\n")
+
+    return edit

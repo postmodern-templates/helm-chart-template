@@ -1,6 +1,10 @@
 # Helm chart templates are Go templates, not valid YAML until Helm renders them
 exclude = ["**/*src*/*/templates/"]
 
+# Keep the result cache under .cache/ with the other tool caches; a relative
+# path resolves against the project root.
+cache-dir = ".cache/ryl"
+
 [files]
 yaml = [
   "*.yaml",

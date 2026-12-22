@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
-_commit: v0.8.3
+_commit: v0.8.8
 _src_path: gh:postmodern-templates/repo-template
 agent_instructions: true
 author_name: Nate Scherer
@@ -17,6 +17,10 @@ project_initialized: true
 project_name: Postmodern Helm Chart Template
 project_type: Template
 project_visibility: Public
+renovate_parent_dependencies: false
 repo_name: helm-chart-template
 repo_setup_actions: None
+secrets_store: Platform Secrets
+template_offers_azdo: true
+template_update_alerts: true
 zensical_target: GitHub Pages

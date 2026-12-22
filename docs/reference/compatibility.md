@@ -2,19 +2,27 @@
 
 ## Workstations
 
-Windows, macOS, and Linux are all supported. `mise run` tasks and Git hooks work from any shell
-mise is activated in, including PowerShell, Bash, and zsh.
+Supported platforms:
+
+- Windows 11 on x64
+- macOS 15 or later on arm64
+- Linux on x64
+
+Supported shells are Bash, zsh, and PowerShell 7 or later, in a release Microsoft
+[still supports](https://learn.microsoft.com/powershell/scripting/install/powershell-support-lifecycle).
+Windows PowerShell 5.1 isn't supported. `mise run` tasks and Git hooks work from any of these
+shells once mise is activated in it.
 
 ## Tools
 
 mise installs every tool this project uses, at the version pinned in `mise.toml`. Two minimums
-apply on top of that, and Renovate keeps both current:
+apply on top of that:
 
-- **mise itself** must be at least the `min_version` in `mise.toml`. An older mise refuses to
-  run and says so; `mise self-update` fixes it.
-- **Copier** must be at least the parent template's `_min_copier_version`. `mise run
-  copier-update` runs the newest Copier, so this only matters if you run Copier some other
-  way, which also needs Python 3.11 or later for the template's migrations.
+- **mise itself** must be at least the `min_version` in `mise.toml`, the oldest mise its config
+  runs on. An older mise refuses to run and says so; `mise self-update` fixes it.
+- **Copier** must be at least the parent template's `_min_copier_version`, which Renovate keeps
+  current. `mise run copier-update` runs the newest Copier, so this only matters if you run
+  Copier some other way, which also needs Python 3.11 or later for the template's migrations.
 
 ## CI
 

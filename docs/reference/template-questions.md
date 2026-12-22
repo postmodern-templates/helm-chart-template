@@ -26,9 +26,9 @@ platform CLI (`gh` or `az`) is installed and logged in before Copier continues; 
 [Prerequisites](../getting-started/prerequisites.md). Fixed after the first copy.
 
 - **Create Repo** creates the remote repo. On GitHub, it also sets Actions workflow permissions,
-  sets up GitHub Pages when used, and, for public repos, enables CodeQL default setup and
-  private vulnerability reporting. On Azure DevOps, it also registers a pipeline for each `.yml`
-  file directly in `.azurepipelines/`.
+  sets up GitHub Pages when used, turns on Dependabot alerts, and, for public repos, enables
+  CodeQL default setup and private vulnerability reporting. On Azure DevOps, it also registers a
+  pipeline for each `.yml` file directly in `.azurepipelines/`.
 - **Set Repo Rules** (GitHub only) applies the same settings to an existing repo without
   creating one. Azure DevOps registers pipelines from YAML on the remote repo, which an existing
   project hasn't pushed at copy time, so choose `None` there and follow
@@ -85,6 +85,29 @@ An existing Template project is asked once on its next update, with yes preselec
 keeps its current behavior. Answering no then removes the template-only files from its
 `template/`. See [Extending This Template](../maintaining/extending-the-template.md#start-here-will-other-templates-build-on-yours).
 
+## `template_offers_azdo`: Yes / No
+
+Asked only for `Template`, on the first copy: whether projects made from this template can use
+Azure DevOps.
+
+- **Yes** (the default) keeps both platforms: its projects choose with `developer_platform`.
+- **No** makes every project a GitHub project. The template's `copier.yml` doesn't ask
+  `developer_platform` or the Azure DevOps questions, and its copy of `template/` has the
+  Azure DevOps files and the platform conditions folded out, so its docs and config
+  describe GitHub alone. Templates built from it inherit the choice.
+
+An existing Template project keeps both platforms. To drop Azure DevOps, update with
+`mise run copier-update -- --data template_offers_azdo=false`, then commit the folded
+`template/` along with the update.
+
+## `releases`: Yes / No
+
+Not asked: every project publishes versioned releases, since a Standard project is a chart,
+which each release versions and publishes. This template's `copier.yml` sets the question's
+`default: true` and `when: false`, so every project gets the release tooling:
+[Knope](https://knope.tech/), `CHANGELOG.md`, the release workflows or pipeline, and the
+[`lifecycle`](#lifecycle-pre-alpha-alpha-beta-stable-inactive) question.
+
 ## `project_visibility`: Public / Private
 
 A Public repo is an open-source project: visible to anyone and open to contributions. A Private
@@ -92,14 +115,16 @@ repo is closed-source and requires authentication to access. Fixed after the fir
 Private repos omit what only public code needs:
 
 - **All Contributors**: `.all-contributorsrc` and its workflow, which credit contributors in the
-  README.
+  README. The first copy credits you (`github_username`) for every contribution type the
+  workflow detects from your own pull requests, so it never opens one to credit you.
 - **`CODE_OF_CONDUCT.md`** and **`CONTRIBUTING.md`**. Add your own if you want them; template
   updates leave files the template doesn't generate alone.
 - **`LICENSE`**: see `license` below.
 - **GitHub security scanning**: CodeQL default setup, private vulnerability reporting, and
   secret scanning with push protection. These are free on public repos and need a paid GitHub
   Advanced Security license on private ones; see [Manual Repo Settings](manual-repo-settings.md)
-  to enable secret scanning by hand.
+  to enable secret scanning by hand. The betterleaks prek hook scans for secrets either way; see
+  [Keeping Secrets Out of the Repo](../secret-management/index.md#keeping-secrets-out-of-the-repo).
 
 ## `license`: MIT / None
 
@@ -109,20 +134,24 @@ license only matters once others can see the code. With `None` on a public repo,
 checklist reminds you to add a license; without one, nobody may legally use, copy, or
 contribute to the code.
 
-## `zensical_target`: GitHub Pages / docs-site Directory in Repo
+## `zensical_target`: GitHub Pages / docs-site Directory in Repo / None
 
-Chooses where the built docs go. Fixed after the first copy.
+Chooses where the built docs go, if anywhere. Fixed after the first copy.
 
-- **GitHub Pages**: `.github/workflows/docs-auto-zensical.yml` deploys them, using `mike` to keep
-  versions (`latest`, `dev`, and one per release).
+- **GitHub Pages**: `.github/workflows/docs-auto-zensical.yml` deploys them. A project that
+  publishes releases uses `mike` to keep versions (`latest`, `dev`, and one per release); one
+  that doesn't deploys a single site, rebuilt from the latest `main`.
 - **docs-site Directory in Repo**: `.github/workflows/docs-auto-zensicalcommit.yml` (GitHub) or
   `.azurepipelines/docs-auto-zensicalcommit.yml` (Azure DevOps) builds them into a committed
   `docs-site/` folder, rebuilt from the latest `main`, with no version history. Azure DevOps
-  projects can only use this option.
+  projects can use this option or None.
+- **None**: no site, no Zensical, and no docs workflow or pipeline; `docs/` stays as Markdown,
+  read in the repo. Standard projects only.
 
 ## `lifecycle`: Pre-Alpha / Alpha / Beta / Stable / Inactive
 
-Controls the status notice at the top of the README. Change it with `mise run set-lifecycle`,
+Asked only when [`releases`](#releases-yes-no) is yes. Controls the status notice at the top of
+the README. Change it with `mise run set-lifecycle`,
 which updates or removes the notice:
 
 - **Pre-Alpha** / **Alpha**: not ready for public use.
@@ -144,6 +173,46 @@ Pipelines' built-in coverage publishing on Azure DevOps. It publishes a Cobertur
 from the repo root but doesn't generate one. Your test command, or a language-specific child
 template, produces it: for example `pytest-cov`'s `--cov-report=xml` for Python, or Pester's
 `-CodeCoverage` for PowerShell.
+
+## `template_update_alerts`: Yes / No
+
+Whether Monthly Maintenance's Copier Update Check job notifies `APPRISE_URL` when the parent
+template publishes a new release. Choose no for a project that doesn't keep up with the
+template: the job is left out, and on GitHub, so is the `APPRISE_URL` secret, which nothing
+else there reads. `mise run copier-update` still updates the project whenever you run it.
+
+## `secrets_store`: Platform Secrets / Azure Key Vault
+
+Where CI reads its secrets (`APPRISE_URL` and `GITHUB_COM_TOKEN` on Azure DevOps; on GitHub,
+`APPRISE_URL` with `template_update_alerts` and `CODECOV_TOKEN` with `code_coverage`); see
+[Secrets and Tokens](token-permissions.md). A GitHub project with neither reads no secrets, so
+Copier doesn't ask, and uses Platform Secrets.
+
+- **Platform Secrets** (the default) keeps them as GitHub Actions secrets or Azure Pipelines
+  variables.
+- **Azure Key Vault** reads them from a vault at run time, signing in through a federated
+  identity. Copier writes a settings file for you to fill in: on GitHub, the
+  `.github/actions/key-vault-settings` action's outputs hold the vault's name and the Entra
+  app's client and tenant IDs; on Azure DevOps, the
+  `.azurepipelines/templates/key-vault-settings.yml` variables template holds the vault's name
+  and the Azure Resource Manager service connection. Either also holds each secret's name in
+  the vault (by default its CI name with hyphens for underscores, such as `APPRISE-URL`, since
+  Key Vault names allow no underscores). The vault's owner adds the secrets;
+  `mise run provision-secrets` doesn't. See
+  [Azure Key Vault](../secret-management/azure-key-vault.md) for the setup.
+
+## `renovate_parent_dependencies`: Yes / No
+
+Whether Renovate opens PRs for the dependencies a project inherits from its parent template:
+the tools pinned in `mise.toml`, the actions and tasks in its workflows or pipelines, and, in a
+Template project, the pins under `template/`.
+
+- **No** (the default for a new copy) leaves them to template updates, which bring the same
+  bumps. Renovate's PRs for them would edit lines the parent also changes, so each one becomes
+  a conflict in the next update. Renovate still updates the project's own dependencies,
+  including any that share a name with a parent's but live in its own manifests.
+- **Yes** (the default for a project that existed before this question) keeps every pin
+  current between updates, at the cost of those conflicts.
 
 ## Helm Chart Questions
 

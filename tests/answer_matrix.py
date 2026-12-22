@@ -28,17 +28,26 @@ HELM = {
 
 ANSWER_MATRIX = [
     {
+        # The GitHub entry that reads secrets from Azure Key Vault, with code_coverage
+        # so PR Validation reads CODECOV_TOKEN from it too. The last release doesn't
+        # ask secrets_store, so _old_tag_overrides passes it back in on update.
         "id": "github-template-public-mit-ghpages-prealpha",
         **COMMON,
         "developer_platform": "GitHub",
         "github_username": "octocat",
         "project_type": "Template",
         "extensible_template": True,
+        # Explicit, since it's also the default, so both answers appear here.
+        "template_offers_azdo": True,
         "project_visibility": "Public",
         "license": "MIT",
         "zensical_target": "GitHub Pages",
         "lifecycle": "Pre-Alpha",
         "code_coverage": True,
+        "secrets_store": "Azure Key Vault",
+        "_old_tag_overrides": {
+            "secrets_store": "Azure Key Vault",
+        },
     },
     {
         "id": "github-standard-private-none-docs-site-stable",
@@ -53,12 +62,16 @@ ANSWER_MATRIX = [
         "zensical_target": "docs-site Directory in Repo",
         "lifecycle": "Stable",
         "code_coverage": True,
+        # Explicit, since it's also the default, so the coverage test sees both choices.
+        "secrets_store": "Platform Secrets",
     },
     {
         # The only GitHub Template that builds docs into the repo (docs_base()'s
-        # blob/main/docs/ branch), the only entry with a GitHub organization, and the
-        # only leaf template. On update, extensible_template isn't asked and defaults to
-        # true for an existing project, so _old_tag_overrides passes false back in.
+        # blob/main/docs/ branch), the only entry with a GitHub organization, the only
+        # leaf template, and the only template whose projects are always on GitHub.
+        # On update, extensible_template and template_offers_azdo aren't asked and
+        # default to true for an existing project, so _old_tag_overrides passes false
+        # back in.
         "id": "github-template-public-mit-docs-site-beta",
         **COMMON,
         "developer_platform": "GitHub",
@@ -66,7 +79,11 @@ ANSWER_MATRIX = [
         "github_org": "test-org",
         "project_type": "Template",
         "extensible_template": False,
-        "_old_tag_overrides": {"extensible_template": False},
+        "template_offers_azdo": False,
+        "_old_tag_overrides": {
+            "extensible_template": False,
+            "template_offers_azdo": False,
+        },
         "project_visibility": "Public",
         "license": "MIT",
         "zensical_target": "docs-site Directory in Repo",
@@ -84,9 +101,34 @@ ANSWER_MATRIX = [
         "zensical_target": "GitHub Pages",
         "lifecycle": "Inactive",
         "agent_instructions": False,
+        # The only entry that keeps Renovate on the parent's dependencies; every other
+        # entry is a new copy, which defaults to no.
+        "renovate_parent_dependencies": True,
+        # Without code_coverage, this leaves GitHub CI no secrets to read, so
+        # secrets_store isn't asked.
+        "template_update_alerts": False,
     },
     {
-        "id": "azdo-template-private-docs-site-beta",
+        # The only GitHub entries without a docs site and at Alpha, so a template whose
+        # projects are always on GitHub, which skips the Azure DevOps entries, still
+        # covers every zensical_target and lifecycle choice. The last release doesn't
+        # accept zensical_target None, so _old_tag_overrides copies it with a docs site.
+        "id": "github-standard-private-none-nodocs-alpha",
+        **COMMON,
+        **HELM,
+        "developer_platform": "GitHub",
+        "github_username": "octocat",
+        "project_type": "Standard",
+        "project_visibility": "Private",
+        "license": "None",
+        "zensical_target": "None",
+        "_old_tag_overrides": {"zensical_target": "docs-site Directory in Repo"},
+        "lifecycle": "Alpha",
+    },
+    {
+        # The Azure DevOps entry that reads secrets from Azure Key Vault; see the GitHub
+        # one for _old_tag_overrides.
+        "id": "azdo-template-private-docs-site-alpha",
         **COMMON,
         "developer_platform": "Azure DevOps",
         "azdo_org": "test-org",
@@ -96,11 +138,18 @@ ANSWER_MATRIX = [
         "project_visibility": "Private",
         "license": "None",
         "zensical_target": "docs-site Directory in Repo",
-        "lifecycle": "Beta",
+        "lifecycle": "Alpha",
         "code_coverage": True,
+        "secrets_store": "Azure Key Vault",
+        "_old_tag_overrides": {
+            "secrets_store": "Azure Key Vault",
+        },
     },
     {
-        "id": "azdo-standard-private-docs-site-alpha",
+        # The Azure DevOps Standard entry with a docs site, so a Standard project's
+        # release-line wiring and docs render on both platforms, and the only Azure
+        # DevOps entry with Platform Secrets.
+        "id": "azdo-standard-private-docs-site-stable",
         **COMMON,
         **HELM,
         "acr_chart_prefix": "team/apps",
@@ -112,7 +161,33 @@ ANSWER_MATRIX = [
         "project_visibility": "Private",
         "license": "None",
         "zensical_target": "docs-site Directory in Repo",
+        "lifecycle": "Stable",
+        "secrets_store": "Platform Secrets",
+    },
+    {
+        # The only Azure DevOps entry with no docs site. The last release has no None
+        # zensical_target, so _old_tag_overrides copies it with docs-site, and the
+        # update has to remove the docs site.
+        "id": "azdo-standard-private-nodocs-alpha",
+        **COMMON,
+        **HELM,
+        "acr_service_connection": "render-test-connection",
+        "developer_platform": "Azure DevOps",
+        "azdo_org": "test-org",
+        "azdo_project": "Test Project",
+        "project_type": "Standard",
+        "project_visibility": "Private",
+        "license": "None",
+        "zensical_target": "None",
         "lifecycle": "Alpha",
+        # The Standard entry that reads Key Vault, and the Azure DevOps entry without
+        # the Copier Update Check job; APPRISE_URL stays for the Renovate job.
+        "secrets_store": "Azure Key Vault",
+        "template_update_alerts": False,
+        "_old_tag_overrides": {
+            "secrets_store": "Azure Key Vault",
+            "zensical_target": "docs-site Directory in Repo",
+        },
     },
 ]
 
@@ -209,6 +284,18 @@ INVALID_ANSWER_MATRIX = [
         "expected_error": (
             "Not Supported on Azure DevOps: choose docs-site Directory in Repo"
         ),
+    },
+    {
+        "id": "template-no-docs-target-rejected",
+        **COMMON,
+        "developer_platform": "GitHub",
+        "github_username": "octocat",
+        "project_type": "Template",
+        "project_visibility": "Public",
+        "license": "MIT",
+        "zensical_target": "None",
+        "lifecycle": "Pre-Alpha",
+        "expected_error": "Not Supported on Template projects",
     },
     {
         # repo_name lands unquoted in shell-string tasks (gh repo create, git remote

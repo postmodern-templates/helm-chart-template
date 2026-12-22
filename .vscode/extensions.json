@@ -4,7 +4,6 @@
     "charliermarsh.ruff",
     "github.vscode-github-actions",
     "hverlin.mise-vscode",
-    "jimeh.actionlint",
     "maptz.regionfolder",
     "ms-azure-devops.azure-pipelines",
     "ms-python.debugpy",

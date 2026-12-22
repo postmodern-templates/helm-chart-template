@@ -43,15 +43,24 @@ questions have since been renamed, so update once with a command that supplies b
    `.config/copier-answers.yml` and commit that on its own.
 
 1. Template projects only: Copier doesn't manage `template/`, so remove the files the parent
-   deleted from it since your version yourself. From your project's root (in Git Bash on
-   Windows), with your answers file's `_commit` as `<old-version>` and the release you're
-   updating to as `<new-version>`:
+   deleted from it since your version yourself. From your project's root, with your answers
+   file's `_commit` as `<old-version>` and the release you're updating to as `<new-version>`:
 
-    ```bash
-    git clone --branch <new-version> https://github.com/postmodern-templates/helm-chart-template ~/template-clone
-    git -C ~/template-clone diff --name-only --no-renames --diff-filter=D <old-version> <new-version> -- template | xargs -I{} git rm -q --ignore-unmatch "{}"
-    git commit -m "chore: remove files the parent template deleted"
-    ```
+    === "Bash/Zsh/etc"
+
+        ```bash
+        git clone --branch <new-version> https://github.com/postmodern-templates/helm-chart-template ~/template-clone
+        git -C ~/template-clone diff --name-only --no-renames --diff-filter=D <old-version> <new-version> -- template | xargs -I{} git rm -q --ignore-unmatch "{}"
+        git commit -m "chore: remove files the parent template deleted"
+        ```
+
+    === "PowerShell"
+
+        ```powershell
+        git clone --branch <new-version> https://github.com/postmodern-templates/helm-chart-template $HOME/template-clone
+        git -C $HOME/template-clone diff --name-only --no-renames --diff-filter=D <old-version> <new-version> -- template | ForEach-Object { git rm -q --ignore-unmatch $_ }
+        git commit -m "chore: remove files the parent template deleted"
+        ```
 
 1. From your project's root, run the update. If your answers file has
    `project_short_description`, add `-d project_description="<same text>"`; if it has
@@ -65,12 +74,20 @@ questions have since been renamed, so update once with a command that supplies b
     the repo again from your recorded answers. Copier's migrations still run, so the version
     file and changelog headings are handled the same way as on the other path.
 
-1. Template projects only: copy the parent's current `template/` into yours (in Git Bash on
-   Windows), which the skipped tasks would otherwise have done:
+1. Template projects only: copy the parent's current `template/` into yours, which the skipped
+   tasks would otherwise have done:
 
-    ```bash
-    cp -r ~/template-clone/template/. template/
-    ```
+    === "Bash/Zsh/etc"
+
+        ```bash
+        cp -r ~/template-clone/template/. template/
+        ```
+
+    === "PowerShell"
+
+        ```powershell
+        Get-ChildItem -Force $HOME/template-clone/template | Copy-Item -Destination template -Recurse -Force
+        ```
 
 1. Resolve conflicts and review `.changeset/` as for any update, then work through
    [After either path](#after-either-path).

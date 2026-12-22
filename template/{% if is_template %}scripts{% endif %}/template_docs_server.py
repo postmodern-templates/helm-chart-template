@@ -10,9 +10,9 @@
 """Preview template/'s docs through a real Zensical build.
 
 A template's docs can depend on its answers in their paths
-(`template/docs/reference/{% if is_template %}azure-devops.md{% endif %}`) and in their
-content (an `{% if is_public %}` paragraph in a `.md.jinja` file), so no single answer
-set renders the whole docs/ tree.
+(`template/docs/reference/{% if is_template %}stability-policy.md{% endif %}.jinja`)
+and in their content (an `{% if is_public %}` paragraph in a `.md.jinja` file), so no
+single answer set renders the whole docs/ tree.
 
 Instead, this renders the tree once per ANSWER_MATRIX entry in tests/answer_matrix.py,
 the combinations the render-validation suite tests, in parallel `copier copy`
@@ -59,6 +59,9 @@ from watchdog.observers import Observer  # ty: ignore[unresolved-import]
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_DIR = REPO_ROOT / "template"
 ANSWER_MATRIX_FILE = REPO_ROOT / "tests" / "answer_matrix.py"
+# copy-template-files folds Azure DevOps out of the template/ of a template whose
+# projects are always on GitHub, and with it the Azure Pipelines directory.
+OFFERS_AZDO = (TEMPLATE_DIR / "{% if using_azdo %}.azurepipelines{% endif %}").is_dir()
 
 console = Console()
 
@@ -177,7 +180,7 @@ def render_variant(entry: dict, dest: Path) -> None:
 
 
 def render_all_variants() -> tuple[list[tuple[dict, Path]], list[str]]:
-    """Render the whole template/ tree once per ANSWER_MATRIX entry, in parallel.
+    """Render template/ once per ANSWER_MATRIX entry with a docs site, in parallel.
 
     Each render is a full site, kept around under its own temp dest; the caller
     is responsible for cleaning those up once it's done reading from them.
@@ -187,7 +190,14 @@ def render_all_variants() -> tuple[list[tuple[dict, Path]], list[str]]:
         entries that failed to render at all).
 
     """
-    matrix = load_answer_matrix()
+    # An entry with zensical_target None builds no site, so it has nothing to preview,
+    # and one on a platform this template doesn't offer can't render.
+    matrix = [
+        e
+        for e in load_answer_matrix()
+        if e.get("zensical_target") != "None"
+        and (OFFERS_AZDO or e.get("developer_platform", "GitHub") == "GitHub")
+    ]
 
     def _one(entry: dict) -> tuple[dict, Path] | str:
         """Render one entry.

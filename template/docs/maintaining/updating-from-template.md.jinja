@@ -1,9 +1,14 @@
 # Updating from the Parent Template
 
 This project was generated from the [{{ parent_template_name }}]({{ parent_template_url }})
-[Copier](https://copier.readthedocs.io/) template. On the 1st of each month, the Monthly Maintenance
-{% if is_template %}workflow/pipeline{% elif using_github %}workflow{% else %}pipeline{% endif %}'s Copier Update Check job checks for a new template release and sends a notification to
+[Copier](https://copier.readthedocs.io/) template.
+{%- if is_template or template_update_alerts %} On the 1st of each month, the Monthly Maintenance
+{% if is_template and covers_azdo %}workflow/pipeline{% elif covers_github %}workflow{% else %}pipeline{% endif %}'s Copier Update Check job checks for a new template release and sends a notification to
 `APPRISE_URL` when one is available; see [Secrets and Tokens](../reference/token-permissions.md#apprise_url).
+The notification lists the newest release in your current major version separately from a new
+major version, which can break the project.
+{%- if is_template %} A project that answers no to `template_update_alerts` has no such job.{% endif %}
+{%- endif %}
 
 To pull in its latest changes:
 
@@ -12,14 +17,21 @@ To pull in its latest changes:
 1. If the update crosses a major version, read that release's **Breaking Changes** in the
    template's changelog first; see its [Stability Policy]({{ parent_template_docs_url }}reference/stability-policy{{ parent_template_docs_suffix }}).
 1. Run `mise run copier-update`. It reuses your recorded answers and asks only the questions
-   added since your last update.
+   added since your last update. It moves to the template's newest release, across major
+   versions; add `--within-major` to move to the newest release in the major you're on
+   instead{% if releases %}, which is the default on a
+   [maintenance line](branching.md#updating-a-line-from-the-parent-template){% endif %}.
 1. Resolve any conflicts where your own edits overlap a template change; Copier marks
    them inline.
+{%- if releases %}
 1. Review the new files in `.changeset/`, one per relevant upstream change, and delete the
    ones that don't apply to your project. Each links to the upstream {{ 'PR' if using_github else 'repo' }} it came from.
 1. Commit and open a pull request as usual. The remaining changesets go into your
    [next release](releasing.md) with your own commits.
-{%- if is_template or using_azdo %}
+{%- else %}
+1. Commit and open a pull request as usual.
+{%- endif %}
+{%- if covers_azdo %}
 1. {% if is_template %}On Azure DevOps, if{% else %}If{% endif %} the update renamed, merged, or removed files under
    `.azurepipelines/`, run `mise run migrate-azdo-pipeline-names` once the pull request has
    merged to `main`. It repoints an existing registration at each new name, keeping its run

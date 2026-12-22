@@ -1,0 +1,71 @@
+[package]
+{%- if is_standard %}
+# The chart's version follows each release, so the published chart carries it.
+versioned_files = [
+  { path = ".config/knope-current-version.json", regex = "\"version\": \"(?<version>[^\"]+)\"" },
+  { path = "src/{{ helm_chart_name }}/Chart.yaml", regex = '(?m)^version: (?<version>\S+)$' },
+]
+{%- else %}
+versioned_files = [{ path = ".config/knope-current-version.json", regex = "\"version\": \"(?<version>[^\"]+)\"" }]
+{%- endif %}
+changelog = "CHANGELOG.md"
+# Renovate writes a Dependency-Update footer for each bump (see renovate.json), so
+# chore(deps) commits, which Knope otherwise ignores, release as patches.
+extra_changelog_sections = [{ name = "Dependencies", footers = ["Dependency-Update"] }]
+
+[[workflows]]
+# The release workflow or pipeline switches to the release branch before this runs, then
+# pushes it and opens or updates the PR. The branch and the PR's base depend on whether
+# this runs on main or on a maintenance line (release/<major>.x), and Knope's steps take
+# neither as a variable.
+name = "autoupdate-knope-pr"
+
+[[workflows.steps]]
+type = "PrepareRelease"
+
+[[workflows.steps]]
+type = "Command"
+command = "git commit -m \"chore: prepare release $version\""
+
+[[workflows]]
+name = "release-on-knope-pr-merge"
+
+[[workflows.steps]]
+type = "Release"
+{%- if using_azdo %}
+
+[[workflows.steps]]
+type = "Command"
+command = "git push --tags"
+{%- endif %}
+
+[[workflows]]
+# Used only by copier.yml's changeset migration, in a temporary clone of the template
+# with every tag but the project's old template version removed. PrepareRelease bumps
+# from the most recent reachable tag, so that makes it cover the whole jump across
+# several versions, not just the last one. It runs for real, not --dry-run: the clone
+# is discarded anyway, and reading the files it writes is more reliable than parsing
+# dry-run log output.
+name = "compute-upstream-bump"
+
+[[workflows.steps]]
+type = "PrepareRelease"
+
+[[workflows]]
+name = "create-prerelease-via-knope"
+
+[[workflows.steps]]
+type = "PrepareRelease"
+
+[[workflows.steps]]
+type = "Release"
+
+[[workflows.steps]]
+type = "Command"
+command = "git push --tags"
+{%- if using_github %}
+
+[github]
+owner = "{{ github_repo_owner }}"
+repo = "{{ repo_name }}"
+{%- endif %}

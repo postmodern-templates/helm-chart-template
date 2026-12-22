@@ -4,8 +4,10 @@
 steps:
   - bash: |
       # renovate: datasource=github-releases depName=jdx/mise
-      curl https://mise.run | MISE_VERSION=v2026.10.10 MISE_INSTALL_SKIP_IF_EXISTS=1 sh
-      echo "##vso[task.prependpath]$(HOME)/.local/share/mise/bin"
+      curl https://mise.run | MISE_VERSION=v2026.12.13 MISE_INSTALL_SKIP_IF_EXISTS=1 \
+        MISE_INSTALL_PATH="$(HOME)/.local/bin/mise" sh
+      # Self-hosted agents, unlike Microsoft-hosted ones, may not have ~/.local/bin on PATH.
+      echo "##vso[task.prependpath]$(HOME)/.local/bin"
       echo "##vso[task.prependpath]$(HOME)/.local/share/mise/shims"
     displayName: Install Mise
   - task: Cache@2
@@ -21,7 +23,14 @@ steps:
       # share by IP; when it isn't defined, Azure Pipelines passes the literal
       # macro text, so that's treated as unset.
       case "$GITHUB_TOKEN" in ''|'$('*) unset GITHUB_TOKEN ;; esac
-      mise install
+      # As jdx/mise-action does on GitHub: with a lockfile, install exactly what it
+      # records, and fail on a pin it lacks instead of relocking.
+      args=()
+      if [ -f mise.lock ]; then
+        args+=(--locked)
+      fi
+      echo "mise install ${args[*]}"
+      mise install "${args[@]}"
     displayName: Run 'mise install'
     env:
       GITHUB_TOKEN: $(GITHUB_COM_TOKEN)

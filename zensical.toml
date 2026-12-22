@@ -15,9 +15,16 @@ nav = [
     { "Creating a New Project" = "getting-started/new-project.md" },
     { "Applying to an Existing Project" = "getting-started/existing-project.md" },
   ] },
+  { "Secret Management" = [
+    "secret-management/index.md",
+    { "Platform Secrets" = "secret-management/platform-secrets.md" },
+    { "Azure Key Vault" = "secret-management/azure-key-vault.md" },
+  ] },
   { "Maintaining This Template" = [
     { "Extending This Template" = "maintaining/extending-the-template.md" },
     { "Development" = "maintaining/development.md" },
+    { "Branching" = "maintaining/branching.md" },
+    { "Render Tests" = "maintaining/render-tests.md" },
     { "Updating from the Parent Template" = "maintaining/updating-from-template.md" },
     { "Upgrading from 0.x" = "maintaining/upgrading-from-0x.md" },
     { "Releasing" = "maintaining/releasing.md" },
@@ -25,6 +32,8 @@ nav = [
       "maintaining/integration-testing/index.md",
       { "Runbook: GitHub" = "maintaining/integration-testing/runbook-github.md" },
       { "Runbook: Azure DevOps" = "maintaining/integration-testing/runbook-azdo.md" },
+      { "Runbook: Azure Key Vault" = "maintaining/integration-testing/runbook-key-vault.md" },
+      { "Automated Checks" = "maintaining/integration-testing/automated-checks.md" },
     ] },
     { "Troubleshooting" = "maintaining/troubleshooting.md" },
   ] },
@@ -107,6 +116,15 @@ toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
 # ── Plugins ────────────────────────────────────────────────────────────────────
+
+# privacy downloads the Google Fonts above at build time and serves them from the site,
+# so readers' browsers never contact Google. assets_include limits it to the fonts: the
+# theme's scripts name CDN libraries it loads only on demand (Mermaid, a lightbox, and
+# the lightbox's video player, ad SDK included), and downloading those adds 7.5 MB the
+# site never uses. It caches the downloads in .cache/plugin/privacy.
+[project.plugins]
+privacy = { assets_include = ["fonts.googleapis.com/*", "fonts.gstatic.com/*"] }
+
 [project.plugins.mike]
 canonical_version = "latest" # Canonical URLs point at latest, so search engines index only current docs
 deploy_prefix = "" # Deploys versions at the root of gh-pages

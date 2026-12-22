@@ -8,8 +8,9 @@ copy`. Run this once after such an update has merged to main.
 For each current pipeline, it repoints one old registration at the new name and YAML
 path in place, keeping its ID, run history, and variables (such as APPRISE_URL from
 `mise run provision-secrets`) that deleting and recreating it would lose. It deletes
-any other old registration merged into that pipeline, and the registration of a
-pipeline merged into another, since their YAML files no longer exist.
+any other old registration merged into that pipeline, the registration of a pipeline
+merged into another, and the release pipeline's registration in a project that doesn't
+publish releases, since their YAML files no longer exist.
 
 It's safe to rerun: it does nothing on a project that's already migrated or never had
 the old names.
@@ -47,32 +48,54 @@ PIPELINES = (
             "link-check",
         ),
     ),
+{%- if zensical_repo %}
     (
         "Docs (Auto) - Zensical Build & Commit",
         ".azurepipelines/docs-auto-zensicalcommit.yml",
         ("Docs (Auto) - Zensical Build & Publish", "docs"),
     ),
+{%- endif %}
     (
         "Test (Auto) - PR Validation",
         ".azurepipelines/test-auto-prvalidation.yml",
         ("pr_validation",),
     ),
+{%- if releases %}
     (
         "Release (Auto) - Prepare & Publish Release",
         ".azurepipelines/release-auto-release.yml",
         ("release",),
     ),
+{%- endif %}
 )
 
 # (current display name, old display names) for pipelines merged into one of PIPELINES
 # whose registrations have no variables worth keeping, so all of them are deleted: the
 # prerelease is now a manual run of the release pipeline with a label.
+{%- if releases %}
 RETIRED = (
     (
         "Release (Auto) - Prepare & Publish Release",
         ("Release (Manual) - Create Prerelease", "prerelease"),
     ),
 )
+{%- else %}
+RETIRED = ()
+{%- endif %}
+
+# Display names, current and old, of pipelines this project no longer has, whose
+# registrations are deleted: a project that doesn't publish releases has no release
+# pipeline.
+{%- if releases %}
+DROPPED = ()
+{%- else %}
+DROPPED = (
+    "Release (Auto) - Prepare & Publish Release",
+    "release",
+    "Release (Manual) - Create Prerelease",
+    "prerelease",
+)
+{%- endif %}
 
 
 def run(
@@ -156,13 +179,13 @@ def full(name: str) -> str:
 def delete(
     pipeline_id: int,
     name: str,
-    replacement: str,
+    reason: str,
     scope: tuple[str, ...],
     *,
     dry_run: bool,
 ) -> None:
-    """Delete the registration `name`, which `replacement` replaces."""
-    print(f"Deleting {name!r}: {replacement!r} replaces it")
+    """Delete the registration `name`, saying why."""
+    print(f"Deleting {name!r}: {reason}")
     if not dry_run:
         run("az", "pipelines", "delete", "--id", str(pipeline_id), *scope, "--yes")
 
@@ -203,8 +226,9 @@ def migrate_pipeline(
             f"under {current_full!r} or an old name for it; create it manually, "
             "e.g. via 'az pipelines create'."
         )
+    reason = f"{current_full!r} replaces it"
     for name in old_fulls:
-        delete(by_name[name], name, current_full, scope, dry_run=dry_run)
+        delete(by_name[name], name, reason, scope, dry_run=dry_run)
 
 
 def migrate(org: str, project: str, *, dry_run: bool) -> None:
@@ -226,7 +250,14 @@ def migrate(org: str, project: str, *, dry_run: bool) -> None:
         for name in map(full, olds):
             recognized_names.add(name)
             if name in by_name:
-                delete(by_name[name], name, full(current), scope, dry_run=dry_run)
+                reason = f"{full(current)!r} replaces it"
+                delete(by_name[name], name, reason, scope, dry_run=dry_run)
+
+    for name in map(full, DROPPED):
+        recognized_names.add(name)
+        if name in by_name:
+            reason = "this project doesn't publish releases"
+            delete(by_name[name], name, reason, scope, dry_run=dry_run)
 
     cruft = sorted(name for name in by_name if name not in recognized_names)
     if cruft:

@@ -1,7 +1,7 @@
 # Prerequisites
 
 ## Platform-Level Prerequisites
-{%- if is_template or using_github %}
+{%- if covers_github %}
 
 === "GitHub"
 
@@ -29,7 +29,7 @@
     GitHub sends a scheduled workflow's notifications to whoever created the workflow or last
     changed its cron schedule, not to everyone with access to the repo.
 {%- endif %}
-{%- if is_template or using_azdo %}
+{%- if covers_azdo %}
 
 === "Azure DevOps"
 
@@ -39,7 +39,7 @@
     in the completion commit message title by default** under **Project settings >
     Repositories > Settings > All Repositories Settings**.
 
-    The release, docs, and Renovate pipelines push branches and open PRs as the pipeline's build
+    The {% if releases %}release, docs, and Renovate{% else %}docs and Renovate{% endif %} pipelines push branches and open PRs as the pipeline's build
     service identity. Which identity that is depends on **Project settings > Pipelines > Settings >
     Limit job authorization scope to current project for non-release pipelines**: when it's on
     (the default for new projects), pipelines run as `<Project> Build Service (<Org>)`; when it's
@@ -53,11 +53,17 @@
     - `Create branch`
 {%- endif %}
 
+## Secrets
+
+CI never keeps credentials in the repo: it reads them at run time from a secret store. Set
+up the store and its secrets before the first run: see
+[Secret Management](../secret-management/index.md).
+
 ## Helm Chart Publishing
 
 A chart project's releases push the chart to its Azure Container Registry. Set this up once per
 repo, before its first release.
-{%- if is_template or using_github %}
+{%- if covers_github %}
 
 === "GitHub"
 
@@ -79,7 +85,7 @@ repo, before its first release.
     gh variable set AZURE_SUBSCRIPTION_ID --body "$(az account show --query id -o tsv)"
     ```
 {%- endif %}
-{%- if is_template or using_azdo %}
+{%- if covers_azdo %}
 
 === "Azure DevOps"
 
@@ -101,7 +107,7 @@ repo, before its first release.
 1. [Activate mise in your shell](https://mise.jdx.dev/getting-started.html#activate-mise).
 
 ### Platform-Specific
-{%- if is_template or using_github %}
+{%- if covers_github %}
 
 === "GitHub"
 
@@ -115,11 +121,11 @@ repo, before its first release.
         ```
     1. Set up Git authentication over HTTPS, with either:
         - `gh auth setup-git`, so Git reuses the GitHub CLI's credentials.
-        - [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager), which
-          also handles Azure DevOps. Git for Windows includes it; on macOS and Linux, install it
+        - [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager){% if covers_azdo %}, which
+          also handles Azure DevOps{% endif %}. Git for Windows includes it; on macOS and Linux, install it
           separately.
 {%- endif %}
-{%- if is_template or using_azdo %}
+{%- if covers_azdo %}
 
 === "Azure DevOps"
 

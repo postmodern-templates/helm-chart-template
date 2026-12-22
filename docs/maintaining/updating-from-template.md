@@ -4,6 +4,8 @@ This project was generated from the [Postmodern Repo Template](https://github.co
 [Copier](https://copier.readthedocs.io/) template. On the 1st of each month, the Monthly Maintenance
 workflow/pipeline's Copier Update Check job checks for a new template release and sends a notification to
 `APPRISE_URL` when one is available; see [Secrets and Tokens](../reference/token-permissions.md#apprise_url).
+The notification lists the newest release in your current major version separately from a new
+major version, which can break the project. A project that answers no to `template_update_alerts` has no such job.
 
 To pull in its latest changes:
 
@@ -12,7 +14,10 @@ To pull in its latest changes:
 1. If the update crosses a major version, read that release's **Breaking Changes** in the
    template's changelog first; see its [Stability Policy](https://postmodern-templates.github.io/repo-template/latest/reference/stability-policy/).
 1. Run `mise run copier-update`. It reuses your recorded answers and asks only the questions
-   added since your last update.
+   added since your last update. It moves to the template's newest release, across major
+   versions; add `--within-major` to move to the newest release in the major you're on
+   instead, which is the default on a
+   [maintenance line](branching.md#updating-a-line-from-the-parent-template).
 1. Resolve any conflicts where your own edits overlap a template change; Copier marks
    them inline.
 1. Review the new files in `.changeset/`, one per relevant upstream change, and delete the

@@ -7,19 +7,26 @@ lives in answer_matrix.py's INVALID_ANSWER_MATRIX.
 
 import pytest
 from answer_matrix import INVALID_ANSWER_MATRIX
-from conftest import _run
+from conftest import OFFERS_AZDO, _answer_text, _run
 
 _META_KEYS = {"id", "expected_error"}
 
+# A template whose projects are always on GitHub never asks for Azure DevOps.
+OFFERED_INVALID_ANSWERS = [
+    entry
+    for entry in INVALID_ANSWER_MATRIX
+    if OFFERS_AZDO or entry.get("developer_platform", "GitHub") == "GitHub"
+]
 
-@pytest.mark.parametrize("answers", INVALID_ANSWER_MATRIX, ids=lambda a: a["id"])
+
+@pytest.mark.parametrize("answers", OFFERED_INVALID_ANSWERS, ids=lambda a: a["id"])
 def test_invalid_combination_rejected(template_source, tmp_path, answers):
     """Verify a known-invalid answer combination is rejected, not silently accepted."""
     args = ["copier", "copy", "--trust", "--defaults", "--skip-tasks"]
     for key, value in answers.items():
         if key in _META_KEYS:
             continue
-        args.extend(["-d", f"{key}={value}"])
+        args.extend(["-d", f"{key}={_answer_text(value)}"])
     args.extend([str(template_source), str(tmp_path / "out")])
     result = _run(args)
 

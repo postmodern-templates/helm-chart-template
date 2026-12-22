@@ -29,7 +29,22 @@ jobs:
   - job: publish
     displayName: Publish Release Chart
     timeoutInMinutes: 15
+{%- if using_key_vault %}
+    variables:
+      - template: templates/key-vault-settings.yml
+      - name: GITHUB_COM_TOKEN
+        value: $({% raw %}${{ coalesce(variables.KEY_VAULT_SECRET_GITHUB_COM_TOKEN, 'GITHUB-COM-TOKEN') }}{% endraw %})
+{%- endif %}
     steps:
+{%- if using_key_vault %}
+      # setup-mise.yml reads GITHUB_COM_TOKEN.
+      - template: templates/key-vault-secrets.yml
+        parameters:
+          vaultName: {% raw %}${{ variables.KEY_VAULT_NAME }}{% endraw %}
+          serviceConnection: {% raw %}${{ variables.KEY_VAULT_SERVICE_CONNECTION }}{% endraw %}
+          secrets:
+            GITHUB_COM_TOKEN: {% raw %}${{ coalesce(variables.KEY_VAULT_SECRET_GITHUB_COM_TOKEN, 'GITHUB-COM-TOKEN') }}{% endraw %}
+{%- endif %}
       - checkout: self
         fetchDepth: 0
         fetchTags: true
