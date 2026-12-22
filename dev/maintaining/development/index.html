@@ -1,5 +1,7 @@
 
 
+
+
 <!doctype html>
 <html lang="en" class="no-js">
   <head>
@@ -7,25 +9,26 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Copier template for writing and publishing Helm charts with full CI/CD.">
+        <meta name="description" content="A Copier template for writing and publishing Helm charts with full CI&#x2f;CD.">
       
       
       
-        <link rel="canonical" href="https://postmodern-templates.github.io/latest/maintaining/development/">
+        <link rel="canonical" href="https://postmodern-templates.github.io/helm-chart-template/latest/maintaining/development/">
+      
       
       
       
         <link rel="prev" href="../extending-the-template/">
       
       
-        <link rel="next" href="../updating-from-template/">
+        <link rel="next" href="../branching/">
       
       
         
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="zensical-0.0.71">
+      <meta name="generator" content="zensical-0.1.5">
     
     
       
@@ -36,7 +39,7 @@
       
         
       
-      <link rel="stylesheet" href="../../assets/stylesheets/classic/main.68ef4dbf.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/classic/main.0006804e.min.css">
       
         
           
@@ -44,6 +47,7 @@
         <link rel="stylesheet" href="../../assets/stylesheets/classic/palette.813d4b3f.min.css">
       
       
+      
 
 
     
@@ -54,8 +58,8 @@
       
         
         
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Lato:300,300i,400,400i,500,500i,700,700i%7CCascadia+Mono:400,400i,700,700i&amp;display=fallback">
+        
+        <link href="../../assets/external/fonts.googleapis.com/css.3d213ecd.css" rel="stylesheet">
         <style>:root{--md-text-font:"Lato";--md-code-font:"Cascadia Mono"}</style>
       
     
@@ -102,7 +106,7 @@
   </a>
 
             </div>
-            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../.."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../..",location),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
           </aside>
         
       </div>
@@ -120,9 +124,10 @@
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5.75 0A2.75 2.75 0 0 0 3 2.75v1a.75.75 0 0 0 1.5 0v-1c0-.69.56-1.25 1.25-1.25h1a.75.75 0 0 0 0-1.5zm4 0a.75.75 0 0 0 0 1.5h4.5a.75.75 0 0 0 0-1.5zm7.5 0a.75.75 0 0 0 0 1.5h2.25v2.25a.75.75 0 0 0 1.5 0v-3a.75.75 0 0 0-.75-.75zM4.5 6.5a.75.75 0 0 0-1.5 0v3.75a.75.75 0 0 0 1.5 0zm16.5 0a.75.75 0 0 0-1.5 0v3.75a.75.75 0 0 0 1.5 0zM4.5 13.25a.75.75 0 0 0-1.5 0v5.5a3.25 3.25 0 0 0 1.95 2.98.75.75 0 1 0 .6-1.375A1.75 1.75 0 0 1 4.5 18.75V18A1.5 1.5 0 0 1 6 16.5h.75a.75.75 0 0 0 0-1.5H6c-.546 0-1.059.146-1.5.401zm16.5 0a.75.75 0 0 0-1.5 0V15h-2.25a.75.75 0 0 0 0 1.5h2.25v4h-5.25a.75.75 0 0 0 0 1.5h6a.75.75 0 0 0 .75-.75zM9.75 15a.75.75 0 0 0 0 1.5h4.5a.75.75 0 0 0 0-1.5zm-2.353 8.461A.25.25 0 0 1 7 23.26v-5.01a.25.25 0 0 1 .25-.25h5a.25.25 0 0 1 .25.25v5.01a.25.25 0 0 1-.397.201l-2.206-1.604a.25.25 0 0 0-.294 0z"/></svg>
 
     </a>
-    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+    <label class="md-header__button md-icon" for="__drawer">
       
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
     </label>
     <div class="md-header__title" data-md-component="header-title">
       <div class="md-header__ellipsis">
@@ -184,9 +189,10 @@
     
       
       
-        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+        <label class="md-header__button md-icon" for="__search">
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+          <span class="md-visually-hidden">Search</span>
         </label>
         <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <button type="button" class="md-search__button">
@@ -434,12 +440,148 @@
       
   
   
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../secret-management/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Secret Management
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Secret Management
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../secret-management/platform-secrets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Platform Secrets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../secret-management/azure-key-vault/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Azure Key Vault
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
     
   
   
   
     
     
+      
+        
+      
+        
       
         
       
@@ -468,10 +610,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
         
           
-          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
             
   
   
@@ -489,8 +631,8 @@
           </label>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_3">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -646,6 +788,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Adding a Dependency or Tool">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#abandoned-dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Abandoned Dependencies
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -663,6 +822,60 @@
   
 </nav>
       
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../branching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Branching
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../render-tests/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Render Tests
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -766,6 +979,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -776,7 +993,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -797,15 +1014,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_3_6">
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4_8">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -858,6 +1075,60 @@
     
   
   Runbook: Azure DevOps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../integration-testing/runbook-key-vault/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runbook: Azure Key Vault
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../integration-testing/automated-checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Automated Checks
 
     
   </span>
@@ -950,10 +1221,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -971,8 +1242,8 @@
           </label>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1259,6 +1530,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Adding a Dependency or Tool">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#abandoned-dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Abandoned Dependencies
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1330,6 +1618,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1372,33 +1664,29 @@
 </span></code></pre></div>
 </li>
 </ol>
-<p><code>mise install</code> installs every tool this project uses at its pinned version, then installs
+<p><code>mise install</code> installs every tool this project uses at its pinned version, from the download
+and checksum <code>mise.lock</code> records for your platform, then installs
 <a href="https://prek.j178.dev/">prek</a>'s Git hooks: linters and formatters run on each commit, and
-<a href="https://github.com/crate-ci/committed">committed</a> checks each commit message. To run every
-hook against the whole repo:</p>
+<a href="https://github.com/crate-ci/committed">committed</a> checks each commit message. Formatting
+fixes (whitespace, line endings, final newlines, and Ruff's and Tombi's formatting) join the
+commit that triggered them. Any other fix stops the commit, and then every fix stays unstaged
+for you to review and stage. To run every hook against the whole repo:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>mise<span class="w"> </span>x<span class="w"> </span>--<span class="w"> </span>prek<span class="w"> </span>run<span class="w"> </span>-c<span class="w"> </span>.config/prek.toml<span class="w"> </span>--all-files
 </span></code></pre></div>
 <h2 id="branching">Branching<a class="headerlink" href="#branching" title="Permanent link">&para;</a></h2>
-<p>This project uses <a href="https://docs.github.com/en/get-started/using-github/github-flow">GitHub Flow</a>:
-one long-lived branch, <code>main</code>, plus a short-lived branch for each change.</p>
-<ul>
-<li><strong><code>main</code> is always releasable.</strong> Everything on it has passed PR Validation, and any push to
-  it can become the next release; see <a href="../releasing/">Releasing</a>. Nothing lands on <code>main</code> except
-  through a pull request; branch protection on GitHub and branch policies on
-  Azure DevOps enforce that.</li>
-<li><strong>One change per branch, branched from the latest <code>main</code>.</strong> Keep it short-lived: open the pull
-  request early, merge it once it's green, and delete the branch.</li>
-<li><strong>Branches stay independent.</strong> Branch from <code>main</code>, not from another unmerged branch, so pull
-  requests can merge in any order. If <code>main</code> moves on, rebase onto it.</li>
-<li><strong>There are no <code>develop</code>, release, or hotfix branches.</strong> A fix for something already released
-  is just another branch from <code>main</code>, and the release PR picks up whatever has merged since the
-  last release.</li>
-</ul>
+<p>This project uses GitHub Flow: one long-lived branch, <code>main</code>, plus a short-lived branch for each
+change. <a href="../branching/">Branching</a> covers the workflow, including maintenance lines for older
+majors.</p>
 <h2 id="commits-and-pull-requests">Commits and Pull Requests<a class="headerlink" href="#commits-and-pull-requests" title="Permanent link">&para;</a></h2>
 <p>Commit messages and PR titles follow <a href="https://www.conventionalcommits.org/">Conventional Commits</a>
 (<code>type: summary</code>). The type decides the next version bump; see <a href="../releasing/">Releasing</a>.</p>
-<p>PR Validation checks that the PR title is a Conventional Commit and runs the prek hooks against
-every file the PR changes. On GitHub, PRs are squash-merged, so the PR title becomes the
+<p>PR Validation checks that the PR title is a Conventional Commit, except on Renovate's PRs, whose
+titles can run past the length limit. It also runs the prek hooks against every file the PR
+changes, or against every file when the PR changes a mise config or anything under <code>.config/</code>,
+since a new tool version or setting can fail files the PR doesn't touch. The lychee link check
+is the exception: it checks every file only when the PR changes lychee's pin or
+<code>.config/lychee.toml</code>, so an outage on an unrelated linked site can't fail the PR. Monthly
+Maintenance checks every link. On GitHub, PRs are squash-merged, so the PR title becomes the
 commit message on <code>main</code>.</p>
 <h2 id="tasks">Tasks<a class="headerlink" href="#tasks" title="Permanent link">&para;</a></h2>
 <p>Run any of these with <code>mise run &lt;task&gt;</code>.</p>
@@ -1412,11 +1700,15 @@ commit message on <code>main</code>.</p>
 <tbody>
 <tr>
 <td><code>copier-update</code></td>
-<td>Pulls in the latest parent template changes; see <a href="../updating-from-template/">Updating from the Parent Template</a></td>
+<td>Pulls in the latest parent template changes, or with <code>--within-major</code> the latest in the parent's current major; see <a href="../updating-from-template/">Updating from the Parent Template</a></td>
 </tr>
 <tr>
 <td><code>set-lifecycle</code></td>
 <td>Changes only the <code>lifecycle</code> answer, without pulling in a template update</td>
+</tr>
+<tr>
+<td><code>start-release-line</code></td>
+<td>Starts a maintenance line for an older major, as in <code>mise run start-release-line 1</code>; see <a href="../branching/#maintenance-lines">Maintenance Lines</a></td>
 </tr>
 <tr>
 <td><code>docs-server</code></td>
@@ -1424,7 +1716,7 @@ commit message on <code>main</code>.</p>
 </tr>
 <tr>
 <td><code>provision-secrets</code></td>
-<td>Sets the secrets CI needs, via masked prompts; see <a href="../../reference/token-permissions/">Secrets and Tokens</a></td>
+<td>Sets the secrets CI needs, via masked prompts; see <a href="../../secret-management/platform-secrets/">Platform Secrets</a> (not with Azure Key Vault)</td>
 </tr>
 <tr>
 <td><code>renovate-lookup</code></td>
@@ -1436,7 +1728,7 @@ commit message on <code>main</code>.</p>
 </tr>
 <tr>
 <td><code>test</code></td>
-<td>Runs the render-validation test suite</td>
+<td>Runs the render tests; see <a href="../render-tests/">Render Tests</a></td>
 </tr>
 <tr>
 <td><code>template-docs-server</code></td>
@@ -1454,6 +1746,14 @@ commit message on <code>main</code>.</p>
 <td><code>integration-test-cleanup-gh</code> / <code>integration-test-cleanup-azdo</code></td>
 <td>Deletes every integration-test repo (and, on Azure DevOps, pipeline), including those of a run that stopped partway</td>
 </tr>
+<tr>
+<td><code>integration-test-key-vault-gh</code> / <code>integration-test-key-vault-azdo</code></td>
+<td>Creates a throwaway repo that reads its CI secrets from Azure Key Vault, and checks them, on demand; see <a href="../integration-testing/runbook-key-vault/">the Key Vault runbook</a></td>
+</tr>
+<tr>
+<td><code>integration-test-key-vault-cleanup-gh</code> / <code>integration-test-key-vault-cleanup-azdo</code></td>
+<td>Deletes every Key Vault integration-test repo, and the Azure resources and secrets its runs created</td>
+</tr>
 </tbody>
 </table>
 <h2 id="adding-a-dependency-or-tool">Adding a Dependency or Tool<a class="headerlink" href="#adding-a-dependency-or-tool" title="Permanent link">&para;</a></h2>
@@ -1462,12 +1762,20 @@ script, so every contributor and CI run gets the same one and Renovate can propo
 Where it goes depends on what it is:</p>
 <ul>
 <li><strong>Command-line tools</strong> (linters, formatters, build and release tools): add them to <code>mise.toml</code>,
-  or <code>mise.ci.toml</code> if only CI needs them. A pin in a <code>.jinja</code> file under
+  or <code>mise.ci.toml</code> if only CI needs them, then run <code>mise run lock</code> and commit <code>mise.lock</code>,
+  <code>mise.ci.lock</code>, and <code>.mise/locks/</code> with the pin: CI installs with <code>--locked</code>, which fails on a
+  pin they lack. Give a Python tool its extra packages with <code>with</code>, not <code>uvx_args</code>, which mise
+  can't lock. A pin in a <code>.jinja</code> file under
   <code>template/</code> also needs a <code>{#- renovate: datasource=... depName=... #}</code> comment above it, which
   this repo's custom managers match.</li>
 <li><strong>Libraries and packages</strong>: declare them in the language's own manifest or lockfile. Renovate
   detects <a href="https://docs.renovatebot.com/modules/manager/">many of these</a> natively, but not every
   ecosystem or file format.</li>
+<li><strong>Git hooks</strong>: add a <code>local</code> hook to <code>.config/prek.toml</code> whose <code>entry</code> runs a tool pinned in
+  <code>mise.toml</code>, not a remote hook repo or <code>additional_dependencies</code>. Renovate can't read
+  <code>prek.toml</code> yet (<a href="https://github.com/renovatebot/renovate/pull/42254">renovatebot/renovate#42254</a>),
+  so it would never update those pins. <code>test_prek_pins_renovate_can_update</code> fails on
+  either.</li>
 </ul>
 <p>Then:</p>
 <ol>
@@ -1477,11 +1785,54 @@ Where it goes depends on what it is:</p>
 <li><strong>Add a custom manager if it doesn't.</strong> A regex entry under <code>customManagers</code> in
    <code>renovate.json</code> can track a version Renovate can't find on its own, such as one inside a
    script.</li>
+<li><strong>Leave it to this template's updates in its projects.</strong> Add every name Renovate gives it
+   (<code>renovate-lookup</code> shows them) to the <code>renovate_parent_dependencies</code> rule in
+   <code>template/renovate.json.jinja</code>, so projects that answer no don't get PRs for it;
+   <code>test_renovate_parent_dependencies_listed</code> fails until you do.</li>
 <li><strong>Group duplicates.</strong> If one dependency is pinned under two names (for example, as a mise tool
    and as a CI step), a <code>packageRules</code> entry with a shared <code>groupName</code> bumps both in one PR.</li>
+<li><strong>Join a shared group.</strong> Add a new linter to the <code>linters</code> rule in <code>renovate.json</code>, so its
+   minor and patch updates share one PR with the other linters'. Add a new
+   render-test dependency to the <code>test dependencies</code> rule the same way.</li>
 <li><strong>Explain any gap.</strong> If a dependency has no trackable version source at all, say why in a
    comment next to where it's installed.</li>
 </ol>
+<h3 id="abandoned-dependencies">Abandoned Dependencies<a class="headerlink" href="#abandoned-dependencies" title="Permanent link">&para;</a></h3>
+<p>Renovate proposes new versions, but an abandoned dependency never has one. On the 1<sup>st</sup> of each
+month, Monthly Maintenance looks up every dependency with Renovate and flags each one that looks
+abandoned:</p>
+<table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Its GitHub repository is archived</td>
+<td>The GitHub API, for the repository Renovate names as its source</td>
+</tr>
+<tr>
+<td>It's deprecated</td>
+<td>The registry's deprecation notice, such as npm's</td>
+</tr>
+<tr>
+<td>It has had no release for a year</td>
+<td>Renovate's <code>abandonmentThreshold</code>, set by the <code>abandonments:recommended</code> preset in <code>renovate.json</code></td>
+</tr>
+</tbody>
+</table>
+<p>A dependency gets one finding, the first in the table that applies, listing the files that use
+it.</p>
+<p>On GitHub, Monthly Maintenance's Abandoned Dependencies job opens an issue for each
+finding, and closes it once the finding no longer holds or the dependency is gone. Close an issue
+yourself to keep a dependency as it is; the job won't open another for the same finding. The job's
+summary lists what it checked, and the job fails when it can't check a repository or look up a
+dependency, leaving those dependencies' issues open. The Dependency Dashboard lists abandoned
+dependencies too.</p>
+<p>On Azure DevOps, Monthly Maintenance's Renovate job sends the findings through Apprise,
+every month while they hold, and fails when it can't check a repository or look up a dependency.</p>
 <h2 id="documentation">Documentation<a class="headerlink" href="#documentation" title="Permanent link">&para;</a></h2>
 <p>Docs live in <code>docs/</code> and are built with <a href="https://zensical.org/">Zensical</a>. Add every new page to
 <code>nav</code> in <code>zensical.toml</code>; the render-validation tests fail on a page missing from it.</p>
@@ -1541,13 +1892,13 @@ Where it goes depends on what it is:</p>
         
         
           
-          <a href="../updating-from-template/" class="md-footer__link md-footer__link--next" aria-label="Next: Updating from the Parent Template">
+          <a href="../branching/" class="md-footer__link md-footer__link--next" aria-label="Next: Branching">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Updating from the Parent Template
+                Branching
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -1588,10 +1939,11 @@ Where it goes depends on what it is:</p>
       
         
         
-      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.code.annotate","content.code.copy","content.tabs.link","navigation.indexes","navigation.footer","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.share","search.suggest","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"provider":"mike"}}</script>
+      <script id="__config" type="application/json">{"annotate":null,"base":"../..","features":["content.code.annotate","content.code.copy","content.tabs.link","navigation.indexes","navigation.footer","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.share","search.suggest","toc.follow"],"redirect":null,"search":"../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"provider":"mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.a2388154.min.js"></script>
+      <script src="../../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
       
         <script src="../../assets/javascripts/runbook-checkboxes.js"></script>
       

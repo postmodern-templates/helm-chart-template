@@ -1,5 +1,7 @@
 
 
+
+
 <!doctype html>
 <html lang="en" class="no-js">
   <head>
@@ -7,11 +9,12 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Copier template for writing and publishing Helm charts with full CI/CD.">
+        <meta name="description" content="A Copier template for writing and publishing Helm charts with full CI&#x2f;CD.">
       
       
       
-        <link rel="canonical" href="https://postmodern-templates.github.io/latest/maintaining/integration-testing/runbook-github/">
+        <link rel="canonical" href="https://postmodern-templates.github.io/helm-chart-template/latest/maintaining/integration-testing/runbook-github/">
+      
       
       
       
@@ -25,7 +28,7 @@
       
       
       <link rel="icon" href="../../../assets/images/favicon.png">
-      <meta name="generator" content="zensical-0.0.71">
+      <meta name="generator" content="zensical-0.1.5">
     
     
       
@@ -36,7 +39,7 @@
       
         
       
-      <link rel="stylesheet" href="../../../assets/stylesheets/classic/main.68ef4dbf.min.css">
+      <link rel="stylesheet" href="../../../assets/stylesheets/classic/main.0006804e.min.css">
       
         
           
@@ -44,6 +47,7 @@
         <link rel="stylesheet" href="../../../assets/stylesheets/classic/palette.813d4b3f.min.css">
       
       
+      
 
 
     
@@ -54,8 +58,8 @@
       
         
         
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Lato:300,300i,400,400i,500,500i,700,700i%7CCascadia+Mono:400,400i,700,700i&amp;display=fallback">
+        
+        <link href="../../../assets/external/fonts.googleapis.com/css.3d213ecd.css" rel="stylesheet">
         <style>:root{--md-text-font:"Lato";--md-code-font:"Cascadia Mono"}</style>
       
     
@@ -102,7 +106,7 @@
   </a>
 
             </div>
-            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../../.."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../../..",location),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
           </aside>
         
       </div>
@@ -120,9 +124,10 @@
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5.75 0A2.75 2.75 0 0 0 3 2.75v1a.75.75 0 0 0 1.5 0v-1c0-.69.56-1.25 1.25-1.25h1a.75.75 0 0 0 0-1.5zm4 0a.75.75 0 0 0 0 1.5h4.5a.75.75 0 0 0 0-1.5zm7.5 0a.75.75 0 0 0 0 1.5h2.25v2.25a.75.75 0 0 0 1.5 0v-3a.75.75 0 0 0-.75-.75zM4.5 6.5a.75.75 0 0 0-1.5 0v3.75a.75.75 0 0 0 1.5 0zm16.5 0a.75.75 0 0 0-1.5 0v3.75a.75.75 0 0 0 1.5 0zM4.5 13.25a.75.75 0 0 0-1.5 0v5.5a3.25 3.25 0 0 0 1.95 2.98.75.75 0 1 0 .6-1.375A1.75 1.75 0 0 1 4.5 18.75V18A1.5 1.5 0 0 1 6 16.5h.75a.75.75 0 0 0 0-1.5H6c-.546 0-1.059.146-1.5.401zm16.5 0a.75.75 0 0 0-1.5 0V15h-2.25a.75.75 0 0 0 0 1.5h2.25v4h-5.25a.75.75 0 0 0 0 1.5h6a.75.75 0 0 0 .75-.75zM9.75 15a.75.75 0 0 0 0 1.5h4.5a.75.75 0 0 0 0-1.5zm-2.353 8.461A.25.25 0 0 1 7 23.26v-5.01a.25.25 0 0 1 .25-.25h5a.25.25 0 0 1 .25.25v5.01a.25.25 0 0 1-.397.201l-2.206-1.604a.25.25 0 0 0-.294 0z"/></svg>
 
     </a>
-    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+    <label class="md-header__button md-icon" for="__drawer">
       
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
     </label>
     <div class="md-header__title" data-md-component="header-title">
       <div class="md-header__ellipsis">
@@ -184,9 +189,10 @@
     
       
       
-        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+        <label class="md-header__button md-icon" for="__search">
           
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+          <span class="md-visually-hidden">Search</span>
         </label>
         <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
   <button type="button" class="md-search__button">
@@ -434,12 +440,148 @@
       
   
   
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../../secret-management/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Secret Management
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Secret Management
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../secret-management/platform-secrets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Platform Secrets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../secret-management/azure-key-vault/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Azure Key Vault
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
     
   
   
   
     
     
+      
+        
+      
+        
       
         
       
@@ -468,10 +610,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
         
           
-          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
             
   
   
@@ -489,8 +631,8 @@
           </label>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_3">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -541,6 +683,60 @@
     
   
   Development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../branching/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Branching
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../render-tests/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Render Tests
 
     
   </span>
@@ -653,6 +849,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -663,7 +863,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_8" checked>
         
           
           <div class="md-nav__link md-nav__container">
@@ -684,15 +884,15 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_8" id="__nav_4_8_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
         
-          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="true">
-            <label class="md-nav__title" for="__nav_3_6">
+          <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_8_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_4_8">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -793,157 +993,24 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#repo-a" class="md-nav__link">
+  <a href="#checking-by-hand" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Repo A
+        Checking by Hand
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Repo A">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#after-first-setup" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        After First Setup
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#maint-auto-monthly-maintenance" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Maint (Auto): Monthly Maintenance
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#maint-auto-renovate" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Maint (Auto): Renovate
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#maint-auto-all-contributors" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Maint (Auto): All Contributors
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#docs-auto-zensical-publish-to-github-pages" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Docs (Auto): Zensical Publish to GitHub Pages
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#test-auto-pr-validation" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Test (Auto): PR Validation
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#release-auto-preparepublish-release" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Release (Auto): Prepare/Publish Release
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#release-auto-prepare-release-pr-prereleases" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Release (Auto): Prepare Release PR: Prereleases
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#repo-b" class="md-nav__link">
+  <a href="#updating-repo-b" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Repo B
+        Updating Repo B
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Repo B">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#before-updating" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Before Updating
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#running-the-update" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Running the Update
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#after-updating" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        After Updating
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -993,6 +1060,60 @@
     
   
   Runbook: Azure DevOps
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runbook-key-vault/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Runbook: Azure Key Vault
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automated-checks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Automated Checks
 
     
   </span>
@@ -1085,10 +1206,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -1106,8 +1227,8 @@
           </label>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_4">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1364,157 +1485,24 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#repo-a" class="md-nav__link">
+  <a href="#checking-by-hand" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Repo A
+        Checking by Hand
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Repo A">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#after-first-setup" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        After First Setup
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#maint-auto-monthly-maintenance" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Maint (Auto): Monthly Maintenance
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#maint-auto-renovate" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Maint (Auto): Renovate
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#maint-auto-all-contributors" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Maint (Auto): All Contributors
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#docs-auto-zensical-publish-to-github-pages" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Docs (Auto): Zensical Publish to GitHub Pages
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#test-auto-pr-validation" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Test (Auto): PR Validation
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#release-auto-preparepublish-release" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Release (Auto): Prepare/Publish Release
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#release-auto-prepare-release-pr-prereleases" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Release (Auto): Prepare Release PR: Prereleases
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
         <li class="md-nav__item">
-  <a href="#repo-b" class="md-nav__link">
+  <a href="#updating-repo-b" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Repo B
+        Updating Repo B
       </span>
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="Repo B">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#before-updating" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Before Updating
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#running-the-update" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Running the Update
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#after-updating" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        After Updating
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1598,6 +1586,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1624,6 +1616,10 @@
       
         
           
+        
+      
+        
+      
         
       
         
@@ -1662,10 +1658,11 @@
 
 
 <h1 id="integration-test-runbook-github">Integration Test Runbook (GitHub)<a class="headerlink" href="#integration-test-runbook-github" title="Permanent link">&para;</a></h1>
-<p>Every step of a GitHub integration test run, from setup to cleanup, as the last step before a
-release. See <a href="../">Integration Testing</a> for what the run does and why.</p>
-<p>The commands use these values from each repo's entry in the run's summary: its <strong>Local clone</strong>
-for <code>&lt;repo-a-path&gt;</code> and <code>&lt;repo-b-path&gt;</code>. Each entry's <strong>Web</strong> link opens that repo on GitHub. <code>&lt;template-repo-path&gt;</code> is this template's own clone.</p>
+<p>What you do in a GitHub integration test run, from setup to cleanup, as the last step before a
+release. The run checks everything else on its own; see <a href="../automated-checks/">Automated Checks</a>.</p>
+<p>Each command block's title says where to run it: this template's clone, or Repo A's or Repo B's
+clone, at the <strong>Local clone</strong> path in that repo's entry in the run's summary. Each entry's
+<strong>Web</strong> link opens that repo on GitHub.</p>
 <div class="admonition bug">
 <p class="admonition-title">Checkbox state isn't saved</p>
 <p>You can tick the boxes as you go, but reloading or leaving the page clears them. Finish the
@@ -1680,7 +1677,7 @@ list in one sitting.</p>
   logged in, with Git authentication set up.</li>
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Give the GitHub CLI the scopes the run and its cleanup need:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>gh<span class="w"> </span>auth<span class="w"> </span>refresh<span class="w"> </span>-h<span class="w"> </span>github.com<span class="w"> </span>-s<span class="w"> </span>repo,workflow,delete_repo
+<div class="language-sh highlight"><span class="filename">In any directory</span><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>gh<span class="w"> </span>auth<span class="w"> </span>refresh<span class="w"> </span>-h<span class="w"> </span>github.com<span class="w"> </span>-s<span class="w"> </span>repo,workflow,delete_repo
 </span></code></pre></div>
 </li>
 <li class="task-list-item">
@@ -1693,162 +1690,74 @@ list in one sitting.</p>
 <ul class="task-list">
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Start the run:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;template-repo-path&gt;
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>mise<span class="w"> </span>run<span class="w"> </span>integration-test-gh
+<div class="language-sh highlight"><span class="filename">In this template&#x27;s clone</span><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>mise<span class="w"> </span>run<span class="w"> </span>integration-test-gh
 </span></code></pre></div>
 <p>To create the repos under another user or organization you can create repos in, add
 <code>--owner &lt;user-or-org&gt;</code>.</p>
 </li>
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> When it finishes, its summary says "all checks passed" for both repos. If a check failed,
-  find out why in the run's log directory, which the run prints at its start and end:
-  <code>&lt;template-repo-path&gt;/.cache/integration-test/&lt;timestamp&gt;-github/</code>. Its <code>run.log</code> holds
-  everything the run printed and every command's output, and each workflow run the script waited
-  on has its own log beside it. Fix the cause, clean up (see <a href="#cleaning-up">Cleaning Up</a>), and
-  start again.</p>
+  see <a href="../#when-a-check-fails">When a Check Fails</a>.</p>
 </li>
 </ul>
-<h2 id="repo-a">Repo A<a class="headerlink" href="#repo-a" title="Permanent link">&para;</a></h2>
-<p>A copy at <code>HEAD</code>, with <code>zensical_target: GitHub Pages</code> and <code>code_coverage</code> on. Its docs site is
-its homepage, <code>https://&lt;owner&gt;.github.io/&lt;repo&gt;/</code>.</p>
-<h3 id="after-first-setup">After First Setup<a class="headerlink" href="#after-first-setup" title="Permanent link">&para;</a></h3>
-<p><em>Automated: a bad PR title fails PR Validation, and branch protection blocks merging it.</em></p>
+<h2 id="checking-by-hand">Checking by Hand<a class="headerlink" href="#checking-by-hand" title="Permanent link">&para;</a></h2>
 <ul class="task-list">
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Each item in the <strong>Template Setup Checklist</strong> issue applies to a GitHub project, and each
-  link in it opens.</li>
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> The badges at the top of README.md render, with no broken images.</li>
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> README.md shows <code>docs/assets/images/readme-logo.png</code> and
-  <code>docs/assets/images/readme-screenshot.png</code>.</li>
-</ul>
-<h3 id="maint-auto-monthly-maintenance">Maint (Auto): Monthly Maintenance<a class="headerlink" href="#maint-auto-monthly-maintenance" title="Permanent link">&para;</a></h3>
-<p><em>Automated: the run starts each of the workflow's two jobs alone, through its <strong>Job to run</strong>
-input. The Copier Update Check job completes and reports no update available, and the Repo
-Health Check job completes clean.</em></p>
-<ul class="task-list">
-<li class="task-list-item">
-<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Run the Repo Health Check job on a branch with a broken link:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;repo-a-path&gt;
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>git<span class="w"> </span>switch<span class="w"> </span>main
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>git<span class="w"> </span>pull
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>git<span class="w"> </span>switch<span class="w"> </span>-c<span class="w"> </span>integration-test/broken-link
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="nb">echo</span><span class="w"> </span><span class="s2">"[Broken link](https://httpbin.org/status/404)"</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>README.md
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>git<span class="w"> </span>commit<span class="w"> </span>-am<span class="w"> </span><span class="s2">"docs: add a broken link"</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>integration-test/broken-link
-</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>maint-auto-monthlymaintenance.yml<span class="w"> </span>--ref<span class="w"> </span>integration-test/broken-link<span class="w"> </span>-f<span class="w"> </span><span class="nv">job</span><span class="o">=</span>repo_health_check
-</span></code></pre></div>
-<p>The run fails, and its <strong>Check for Broken Links</strong> step names <code>https://httpbin.org/status/404</code>.</p>
-</li>
-</ul>
-<h3 id="maint-auto-renovate">Maint (Auto): Renovate<a class="headerlink" href="#maint-auto-renovate" title="Permanent link">&para;</a></h3>
-<p>On GitHub, Renovate runs as the <a href="https://github.com/apps/renovate">Renovate GitHub App</a>, outside
-this repo's CI, so there's nothing to dispatch.</p>
-<ul class="task-list">
+<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Each item in Repo A's <strong>Template Setup Checklist</strong> issue applies to a GitHub project.</li>
 <li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Repo A's <strong>Settings &gt; GitHub Apps</strong> lists Renovate.</li>
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Renovate opens a <strong>Dependency Dashboard</strong> issue in Repo A.</li>
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Renovate opens a PR bumping typos. The run's last merge, <code>chore: let Renovate bump an old
-  typos</code>, lifted Repo A's Renovate schedule and pinned typos to an old release.</li>
 </ul>
-<h3 id="maint-auto-all-contributors">Maint (Auto): All Contributors<a class="headerlink" href="#maint-auto-all-contributors" title="Permanent link">&para;</a></h3>
-<ul class="task-list">
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Comment <code>@all-contributors please add @&lt;your GitHub username&gt; for doc</code> on the
-  <strong>Template Setup Checklist</strong> issue. The bot opens a PR adding you to README.md's
-  Contributors section.</li>
-</ul>
-<h3 id="docs-auto-zensical-publish-to-github-pages">Docs (Auto): Zensical Publish to GitHub Pages<a class="headerlink" href="#docs-auto-zensical-publish-to-github-pages" title="Permanent link">&para;</a></h3>
-<ul class="task-list">
-<li class="task-list-item">
-<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Merge a docs change through a PR:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;repo-a-path&gt;
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>git<span class="w"> </span>switch<span class="w"> </span>main
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>git<span class="w"> </span>pull
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>git<span class="w"> </span>switch<span class="w"> </span>-c<span class="w"> </span>integration-test/docs-change
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="nb">echo</span><span class="w"> </span><span class="s2">"Integration test docs change."</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>docs/index.md
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>git<span class="w"> </span>commit<span class="w"> </span>-am<span class="w"> </span><span class="s2">"docs: integration test docs change"</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>integration-test/docs-change
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>gh<span class="w"> </span>pr<span class="w"> </span>create<span class="w"> </span>--title<span class="w"> </span><span class="s2">"docs: integration test docs change"</span><span class="w"> </span>--body<span class="w"> </span><span class="s2">"Integration test."</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>gh<span class="w"> </span>pr<span class="w"> </span>merge<span class="w"> </span>--squash<span class="w"> </span>--auto<span class="w"> </span>--delete-branch
-</span></code></pre></div>
-</li>
-<li class="task-list-item">
-<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Once that PR merges, the site's <code>dev</code> version (<code>.../dev/</code>) shows "Integration test docs
-  change." on its home page.</p>
-</li>
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> The site's version selector lists the release the run published, <code>latest</code> points at it,
-  and the site root serves it.</li>
-</ul>
-<h3 id="test-auto-pr-validation">Test (Auto): PR Validation<a class="headerlink" href="#test-auto-pr-validation" title="Permanent link">&para;</a></h3>
-<p><em>Automated: a bad PR title fails, a failing test suite fails and blocks the merge, and the
-<strong>Upload Coverage to Codecov</strong> step uploads the <code>coverage.xml</code> that Repo A's setup PR commits,
-which Codecov accepts.</em></p>
-<ul class="task-list">
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Repo A's page on Codecov, <code>https://app.codecov.io/gh/</code> followed by Repo A's <strong>Name</strong> from
-  the summary, shows a report for <code>README.md</code> on the <code>integration-test/setup</code> branch: Codecov
-  processed the upload it accepted. PR Validation uploads only from PRs, so <code>main</code>, the page's
-  default branch, has no report.</li>
-</ul>
-<h3 id="release-auto-preparepublish-release">Release (Auto): Prepare/Publish Release<a class="headerlink" href="#release-auto-preparepublish-release" title="Permanent link">&para;</a></h3>
-<p><em>Automated: a docs-only commit releases nothing, a <code>feat:</code> commit opens a release PR with the
-bumped version in its title, and merging that PR creates a tag and a GitHub Release.</em></p>
-<p>Nothing left to check for Repo A.</p>
-<h3 id="release-auto-prepare-release-pr-prereleases">Release (Auto): Prepare Release PR: Prereleases<a class="headerlink" href="#release-auto-prepare-release-pr-prereleases" title="Permanent link">&para;</a></h3>
-<p><em>Automated: a manual run with each prerelease label produces a matching tag, the same label at
-the same commit is blocked, and a different label at the same commit is allowed.</em></p>
-<p>Nothing left to check for Repo A.</p>
-<h2 id="repo-b">Repo B<a class="headerlink" href="#repo-b" title="Permanent link">&para;</a></h2>
-<p>A copy at the last stable release tag, with <code>zensical_target: docs-site Directory in Repo</code> and
-<code>code_coverage</code> off. It stays at that tag until you update it.</p>
-<h3 id="before-updating">Before Updating<a class="headerlink" href="#before-updating" title="Permanent link">&para;</a></h3>
-<p><em>Automated, before you update anything: Maint (Auto): Monthly Maintenance's Copier Update
-Check job reports no update available on <code>main</code>, since Repo B is at the newest release. On the
-<code>integration-test/older-recorded-version</code> branch, whose answers record the commit just before
-that release, it detects the release.</em></p>
-<ul class="task-list">
-<li class="task-list-item"><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> The branch run's <strong>Notify if Update is Available</strong> step succeeds.</li>
-</ul>
-<h3 id="running-the-update">Running the Update<a class="headerlink" href="#running-the-update" title="Permanent link">&para;</a></h3>
+<h2 id="updating-repo-b">Updating Repo B<a class="headerlink" href="#updating-repo-b" title="Permanent link">&para;</a></h2>
+<p>Repo B is a copy at the last stable release. Update it the way a user would, then verify the
+update.</p>
 <ul class="task-list">
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Update on a branch to this template's <code>HEAD</code>, the release candidate, pressing Enter at
   each prompt to accept the default:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;repo-b-path&gt;
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>git<span class="w"> </span>switch<span class="w"> </span>-C<span class="w"> </span>integration-test/copier-update
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>mise<span class="w"> </span>x<span class="w"> </span>--<span class="w"> </span>uvx<span class="w"> </span>--refresh<span class="w"> </span>--from<span class="w"> </span>copier@latest<span class="w"> </span>--with<span class="w"> </span>jinja2-shell-extension<span class="w"> </span>copier<span class="w"> </span>update<span class="w"> </span>--answers-file<span class="w"> </span>.config/copier-answers.yml<span class="w"> </span>--skip-answered<span class="w"> </span>--trust<span class="w"> </span>--vcs-ref<span class="o">=</span>HEAD
+<div class="language-sh highlight"><span class="filename">In Repo B&#x27;s clone</span><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>git<span class="w"> </span>switch<span class="w"> </span>main
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>git<span class="w"> </span>pull
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>git<span class="w"> </span>switch<span class="w"> </span>-C<span class="w"> </span>integration-test/copier-update
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>mise<span class="w"> </span>x<span class="w"> </span>--<span class="w"> </span>uvx<span class="w"> </span>--refresh<span class="w"> </span>--from<span class="w"> </span>copier@latest<span class="w"> </span>--with<span class="w"> </span>jinja2-shell-extension<span class="w"> </span>copier<span class="w"> </span>update<span class="w"> </span>--answers-file<span class="w"> </span>.config/copier-answers.yml<span class="w"> </span>--skip-answered<span class="w"> </span>--trust<span class="w"> </span>--vcs-ref<span class="o">=</span>HEAD
 </span></code></pre></div>
 <p>This is the <a href="../../upgrading-from-0x/">upgrade guide</a>'s command, not Repo B's
 <code>copier-update</code> task: Repo B starts at a 0.x release, whose task runs a Copier older than
 this template's <code>_min_copier_version</code>.</p>
 </li>
 <li class="task-list-item">
-<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> The update finishes without an error. Then commit it and open its PR:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>git<span class="w"> </span>add<span class="w"> </span>-A
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">"chore: copier update"</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>integration-test/copier-update
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>gh<span class="w"> </span>pr<span class="w"> </span>create<span class="w"> </span>--title<span class="w"> </span><span class="s2">"chore: copier update"</span><span class="w"> </span>--body<span class="w"> </span><span class="s2">"Integration test."</span>
+<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> The update finishes without an error or the warning "mise couldn't update its
+  lockfiles", and its lockfiles match the pins it wrote:</p>
+<div class="language-sh highlight"><span class="filename">In Repo B&#x27;s clone</span><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>mise<span class="w"> </span>-E<span class="w"> </span>ci<span class="w"> </span>lock<span class="w"> </span>--check
+</span></code></pre></div>
+</li>
+<li class="task-list-item">
+<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Install the updated tools, so their installs update the lockfiles now, not in the commit
+  hooks, which would stop the commit:</p>
+<div class="language-sh highlight"><span class="filename">In Repo B&#x27;s clone</span><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>mise<span class="w"> </span>install
+</span></code></pre></div>
+</li>
+<li class="task-list-item">
+<p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Commit the update and open its PR. Each command runs only if the one before it succeeded:</p>
+<div class="language-sh highlight"><span class="filename">In Repo B&#x27;s clone</span><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>git<span class="w"> </span>add<span class="w"> </span>-A<span class="w"> </span><span class="o">&amp;&amp;</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </span><span class="s2">"chore: copier update"</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>integration-test/copier-update<span class="w"> </span><span class="o">&amp;&amp;</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>gh<span class="w"> </span>pr<span class="w"> </span>create<span class="w"> </span>--title<span class="w"> </span><span class="s2">"chore: copier update"</span><span class="w"> </span>--body<span class="w"> </span><span class="s2">"Integration test."</span><span class="w"> </span><span class="o">&amp;&amp;</span>
 </span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>gh<span class="w"> </span>pr<span class="w"> </span>merge<span class="w"> </span>--squash<span class="w"> </span>--auto<span class="w"> </span>--delete-branch
 </span></code></pre></div>
 </li>
-</ul>
-<h3 id="after-updating">After Updating<a class="headerlink" href="#after-updating" title="Permanent link">&para;</a></h3>
-<ul class="task-list">
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Once the update's PR merges, apply its <code>.github/settings.yml</code> with gh-settings, as the
   <a href="../../upgrading-from-0x/">upgrade guide</a> has a 0.x project do, and answer yes when it asks:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;repo-b-path&gt;
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>git<span class="w"> </span>switch<span class="w"> </span>main
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>git<span class="w"> </span>pull
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>mise<span class="w"> </span>run<span class="w"> </span>sync-repo-settings
+<div class="language-sh highlight"><span class="filename">In Repo B&#x27;s clone</span><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>git<span class="w"> </span>switch<span class="w"> </span>main
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>git<span class="w"> </span>pull
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>mise<span class="w"> </span>run<span class="w"> </span>sync-repo-settings
 </span></code></pre></div>
 <p>A Repo B copied at a release before gh-settings has none of its settings applied until now,
 so the run shows its settings checks as <code>[SKIP]</code>.</p>
 </li>
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Verify the update:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;template-repo-path&gt;
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>mise<span class="w"> </span>run<span class="w"> </span>integration-test-verify-update-gh
+<div class="language-sh highlight"><span class="filename">In this template&#x27;s clone</span><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>mise<span class="w"> </span>run<span class="w"> </span>integration-test-verify-update-gh
 </span></code></pre></div>
-<p>It finds the newest run's Repo B from its local clone. It checks that the update brought in
-current content, left no conflict markers, and applied <code>.github/settings.yml</code>, and that
-<code>Test (Auto): PR Validation</code> triggers and passes on a new PR. Every check prints <code>[PASS]</code>.</p>
+<p>It finds the newest run's Repo B from its local clone, and every check prints <code>[PASS]</code>. See
+<a href="../automated-checks/#github">Automated Checks</a> for what it checks.</p>
 </li>
 </ul>
 <h2 id="helm-chart-publishing">Helm Chart Publishing<a class="headerlink" href="#helm-chart-publishing" title="Permanent link">&para;</a></h2>
@@ -1915,8 +1824,7 @@ both.</p>
 <ul class="task-list">
 <li class="task-list-item">
 <p><label class="task-list-control"><input type="checkbox" disabled/><span class="task-list-indicator"></span></label> Delete the test repos, and confirm when it asks:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;template-repo-path&gt;
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>mise<span class="w"> </span>run<span class="w"> </span>integration-test-cleanup-gh
+<div class="language-sh highlight"><span class="filename">In this template&#x27;s clone</span><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>mise<span class="w"> </span>run<span class="w"> </span>integration-test-cleanup-gh
 </span></code></pre></div>
 <p>It deletes every integration-test repo under this repo's owner, and their local clones,
 including any left by a run that stopped partway. If the run used <code>--owner</code>, add the same
@@ -2026,10 +1934,11 @@ including any left by a run that stopped partway. If the run used <code>--owner<
       
         
         
-      <script id="__config" type="application/json">{"annotate":null,"base":"../../..","features":["content.code.annotate","content.code.copy","content.tabs.link","navigation.indexes","navigation.footer","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.share","search.suggest","toc.follow"],"redirect":null,"search":"../../../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"provider":"mike"}}</script>
+      <script id="__config" type="application/json">{"annotate":null,"base":"../../..","features":["content.code.annotate","content.code.copy","content.tabs.link","navigation.indexes","navigation.footer","navigation.path","navigation.sections","navigation.top","navigation.tracking","search.highlight","search.share","search.suggest","toc.follow"],"redirect":null,"search":"../../../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"alias":true,"provider":"mike"}}</script>
     
     
-      <script src="../../../assets/javascripts/bundle.a2388154.min.js"></script>
+      <script src="../../../assets/javascripts/bundle.ef37db6d.min.js"></script>
+      
       
         <script src="../../../assets/javascripts/runbook-checkboxes.js"></script>
       
