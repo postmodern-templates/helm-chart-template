@@ -117,3 +117,7 @@ One row per run, newest last.
 
 | Date | Template commit | Platform | Vault | Permission model | Result | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-22 | 86d5a25 | GitHub | Temporary | Access policies | Passed | Local patch for Helm answers |
+| 2026-12-22 | 86d5a25 | GitHub | Temporary | Azure RBAC | Passed | Local patch for Helm answers |
+| 2026-12-22 | 86d5a25 | Azure DevOps | Temporary | Azure RBAC | Passed | Local patch for Helm answers |
+| 2026-12-22 | 86d5a25 | Azure DevOps | Temporary | Access policies | Passed | Local patch for Helm answers |
