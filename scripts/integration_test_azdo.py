@@ -1409,6 +1409,10 @@ def wait_for_pr_policy(
     `--project`; a PR ID is unique within the whole organization, not scoped
     per-project the way a repo name is.
 
+    A merge to main while PR Validation runs, such as a release's, expires its result:
+    the evaluation goes back to queued, but Azure DevOps doesn't always start the new
+    build. So this queues each expired evaluation itself, once per stale build.
+
     Returns:
         The joined set of distinct settled statuses (e.g. "approved" or "rejected").
         After `timeout` seconds, "timed out" and the last statuses seen, or "timed out
@@ -1417,6 +1421,7 @@ def wait_for_pr_policy(
     """
     print(f"Waiting for PR {pr_id}'s build validation policy...")
     statuses: set[str] = set()
+    requeued: set[tuple[str, object]] = set()
     deadline = time.time() + timeout
     while time.time() < deadline:
         output = az_poll(
@@ -1432,6 +1437,20 @@ def wait_for_pr_policy(
             if e.get("configuration", {}).get("type", {}).get("displayName") == "Build"
         ]
         statuses = {e.get("status") for e in build_evals}
+        for evaluation in build_evals:
+            context = evaluation.get("context") or {}
+            stale = (evaluation.get("evaluationId"), context.get("buildId"))
+            if (
+                evaluation.get("status") == "queued"
+                and context.get("isExpired")
+                and stale not in requeued
+            ):
+                requeued.add(stale)
+                print(f"  PR {pr_id}'s build result expired; queuing a new build")
+                az_poll(
+                    "repos", "pr", "policy", "queue", "--id", pr_id,
+                    "--evaluation-id", str(stale[0]), "--org", org_url,
+                )  # fmt: skip
         if statuses and not statuses & {"queued", "running"}:
             for build_id in {
                 e.get("context", {}).get("buildId") for e in build_evals

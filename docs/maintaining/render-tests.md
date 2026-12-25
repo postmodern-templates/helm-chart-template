@@ -50,6 +50,9 @@ Checks the rendered content and config agree with each other, per `ANSWER_MATRIX
 | `test_renovate_parent_dependencies_listed` | Renovate's parent-dependencies rule lists every dependency the template pins |
 | `test_no_release_tooling_without_releases` | A project that doesn't publish releases gets no release tooling, no mike, and no maintenance-line wiring or docs |
 | `test_release_lines_wired` | A project that publishes releases, Template or Standard, runs its release workflows or pipeline on `release/*`, protects those branches on GitHub, leaves the release branch and PR out of `knope.toml`, has a `start-release-line` task, and documents maintenance lines |
+| `test_cli_retries_transient_errors` | A Template project's integration-test scripts retry a `gh` or `az` call that fails with a 5xx or 499 response or a dropped connection, and no other failure |
+| `test_azdo_requeues_expired_pr_policy` | A Template project's Azure DevOps integration test queues a new PR Validation build when a merge to main expires the last one's result, once per stale build |
+| `test_key_vault_passes_data_answers` | A Template project's Key Vault integration test adds each `--data QUESTION=ANSWER` answer to its test repo's copy, after the Key Vault one, and rejects a malformed one |
 | `test_copier_update_stays_within_major` | Every project's `scripts/copier_update.py` updates to the newest parent release by default, to the newest in the parent's current major with `--within-major` or on a `release/<major>.x` branch, and to an explicit `--vcs-ref` as given |
 | `test_copier_update_report` | Every project's `scripts/copier_update.py --report`, the Copier Update Check's notification body, names the newest release in the current parent major apart from a new major |
 | `test_key_vault_wiring` | Each job that reads a secret fetches it from Key Vault, or none does |

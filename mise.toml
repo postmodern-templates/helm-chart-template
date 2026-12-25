@@ -266,7 +266,7 @@ flag "--vault <vault>" help="Existing vault to use instead" env="INTEGRATION_TES
 flag "--client-id <client_id>" help="With --vault: app registration you own that can read it" env="INTEGRATION_TEST_AZURE_CLIENT_ID"
 flag "--owner <owner>" help="User or organization for the test repo" default="postmodern-templates"
 '''
-run = "python scripts/integration_test_key_vault.py --platform gh --source https://github.com/postmodern-templates/helm-chart-template --repo-prefix helm-chart-template"
+run = "python scripts/integration_test_key_vault.py --platform gh --source https://github.com/postmodern-templates/helm-chart-template --repo-prefix helm-chart-template --data acr_name=kvtestregistry --data helm_chart_name=kv-test-chart"
 
 [tasks.integration-test-key-vault-cleanup-gh]
 # Deletes every repo, vault, app registration, and shared-vault secret
@@ -297,7 +297,7 @@ flag "--service-connection <service_connection>" help="With --vault: service con
 flag "--org <org>" help="Azure DevOps organization" env="INTEGRATION_TEST_AZDO_ORG"
 flag "--project <project>" help="Azure DevOps project" env="INTEGRATION_TEST_AZDO_PROJECT"
 '''
-run = "python scripts/integration_test_key_vault.py --platform azdo --source https://github.com/postmodern-templates/helm-chart-template --repo-prefix helm-chart-template"
+run = "python scripts/integration_test_key_vault.py --platform azdo --source https://github.com/postmodern-templates/helm-chart-template --repo-prefix helm-chart-template --data acr_name=kvtestregistry --data helm_chart_name=kv-test-chart --data acr_service_connection=kv-test-connection"
 
 [tasks.integration-test-key-vault-cleanup-azdo]
 # Deletes every repo, pipeline, service connection, vault, app registration, and

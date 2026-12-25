@@ -200,6 +200,20 @@ def save_log(name: str, text: str) -> None:
         (log_dir / name).write_text(text, encoding="utf-8", newline="\n")
 
 
+# gh and az failures a retry can clear: a 5xx or 499 response from GitHub or Azure
+# DevOps, or a dropped connection.
+_TRANSIENT_ERROR = re.compile(
+    r"HTTP (?:499|5\d\d)\b|status code:?\s*5\d\d\b"
+    r"|\b5\d\d (?:Bad Gateway|Service Unavailable|Gateway Timeout"
+    r"|Internal Server Error)"
+    r"|connection reset|connection aborted|i/o timeout|TLS handshake timeout"
+    r"|unexpected EOF",
+    re.IGNORECASE,
+)
+# Seconds to wait before each retry of a transient gh or az failure.
+_RETRY_DELAYS = (10, 30, 60)
+
+
 def run(
     *args: str,
     check: bool = True,
@@ -222,6 +236,9 @@ def run(
     the command line without printing it, for polls. `stdin` feeds a captured command
     its input, such as a secret that mustn't appear in its arguments.
 
+    A gh or az command that fails with a transient error, such as a 502 from the API,
+    runs again after each of _RETRY_DELAYS, so one bad response doesn't end a run.
+
     Returns:
         The completed process, with its stdout (and stderr, if captured).
 
@@ -238,39 +255,59 @@ def run(
     # Python tools such as Copier write UTF-8 to a pipe only when told to.
     full_env = {**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}
     options = {"text": True, "encoding": "utf-8", "errors": "replace", "cwd": cwd}
+    delays = _RETRY_DELAYS if Path(args[0]).stem in {"gh", "az"} else ()
+    for delay in (*delays, None):
+        result = _run_once(resolved, capture, full_env, options, secret, stdin)
+        output = result.stdout + (result.stderr or "")
+        if (
+            not result.returncode
+            or delay is None
+            or not _TRANSIENT_ERROR.search(output)
+        ):
+            break
+        say(f"{args[0]} hit a transient error; retrying in {delay}s", timestamped=True)
+        time.sleep(delay)
+    if check and result.returncode:
+        raise subprocess.CalledProcessError(
+            result.returncode, resolved, result.stdout, result.stderr
+        )
+    return result
+
+
+def _run_once(
+    resolved: tuple[str, ...],
+    capture: bool,
+    env: dict[str, str],
+    options: dict,
+    secret: bool,
+    stdin: str | None,
+) -> subprocess.CompletedProcess:
     if capture:
         # S603: args are always a fixed list built by the caller; no shell=True.
         result = subprocess.run(  # noqa: S603
             resolved,
             check=False,
             capture_output=True,
-            env=full_env,
+            env=env,
             input=stdin,
             **options,
         )
         if not secret:
             _log_only(result.stdout + result.stderr)
-    else:
-        lines: list[str] = []
-        # S603: as above.
-        with subprocess.Popen(  # noqa: S603
-            resolved,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            env=full_env,
-            **options,
-        ) as process:
-            for output in process.stdout:
-                print(output, end="")
-                lines.append(output)
-        result = subprocess.CompletedProcess(
-            resolved, process.returncode, "".join(lines), ""
-        )
-    if check and result.returncode:
-        raise subprocess.CalledProcessError(
-            result.returncode, resolved, result.stdout, result.stderr
-        )
-    return result
+        return result
+    lines: list[str] = []
+    # S603: as above.
+    with subprocess.Popen(  # noqa: S603
+        resolved,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+        **options,
+    ) as process:
+        for output in process.stdout:
+            print(output, end="")
+            lines.append(output)
+    return subprocess.CompletedProcess(resolved, process.returncode, "".join(lines), "")
 
 
 def _ansi_supported() -> bool:
