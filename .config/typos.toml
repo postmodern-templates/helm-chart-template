@@ -2,6 +2,7 @@
 extend-ignore-re = [
   '\(\[.*\]\(https:\/\/github\.com\/.*\)\)', # CHANGELOG.md links
   '-g[0-9a-f]{7,}\b', # git describe hashes, like copier-answers.yml's _commit
+  '(?m)^\| \d{4}-\d{2}-\d{2} \| [0-9a-f]{7,} \|', # commits in integration-test Test Records rows
 ]
 
 [default.extend-words]

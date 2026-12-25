@@ -121,3 +121,5 @@ One row per run, newest last.
 | 2026-12-22 | 86d5a25 | GitHub | Temporary | Azure RBAC | Passed | Local patch for Helm answers |
 | 2026-12-22 | 86d5a25 | Azure DevOps | Temporary | Azure RBAC | Passed | Local patch for Helm answers |
 | 2026-12-22 | 86d5a25 | Azure DevOps | Temporary | Access policies | Passed | Local patch for Helm answers |
+| 2026-12-25 | 6ba3c1d | GitHub | Temporary | Azure RBAC | Passed | |
+| 2026-12-25 | 6ba3c1d | Azure DevOps | Temporary | Azure RBAC | Passed | |
