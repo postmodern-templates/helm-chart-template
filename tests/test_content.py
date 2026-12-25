@@ -9,6 +9,8 @@ changes.
 import importlib.util
 import json
 import re
+import subprocess  # noqa: S404
+import sys
 import tomllib
 from pathlib import Path
 
@@ -665,6 +667,168 @@ def _copier_update_script(rendered: Path):
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     return script
+
+
+@pytest.mark.parametrize(
+    "answers", rendered_params(lambda entry: entry.get("project_type") == "Template")
+)
+def test_cli_retries_transient_errors(rendered, answers, monkeypatch):
+    """Verify the integration-test scripts retry a gh or az call that fails transiently.
+
+    Runs the rendered scripts/console.py's run() with subprocess stubbed out. A 5xx or
+    499 from GitHub or Azure DevOps, or a dropped connection, is retried until the
+    retries run out; any other failure, or a failure from another command, isn't.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "console_under_test", rendered / "scripts" / "console.py"
+    )
+    console = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(console)
+    monkeypatch.setattr(console.time, "sleep", lambda _seconds: None)
+    attempts = len(console._RETRY_DELAYS) + 1
+
+    def calls(command: str, outputs: list[str]) -> tuple[int, int]:
+        """Run `command` against stubbed outputs, the last of which succeeds.
+
+        Returns:
+            How many times it ran, and its final exit code.
+
+        """
+        made = []
+
+        def fake_run(args, **_kwargs):
+            made.append(args)
+            failing = len(made) < len(outputs)
+            return subprocess.CompletedProcess(
+                args, int(failing), "", outputs[len(made) - 1]
+            )
+
+        monkeypatch.setattr(console.subprocess, "run", fake_run)
+        result = console.run(command, "api", "user", capture=True, check=False)
+        return len(made), result.returncode
+
+    bad_gateway = "non-200 OK status code: 502 Bad Gateway"
+    cases = {
+        "gh 502, then success": (("gh", [bad_gateway, ""]), (2, 0)),
+        "gh 499, then success": (("gh", ["HTTP 499: 499", ""]), (2, 0)),
+        "az reset, then success": (("az", ["Connection reset by peer", ""]), (2, 0)),
+        "gh 502 every time": (
+            ("gh", [bad_gateway] * (attempts + 1)),
+            (attempts, 1),
+        ),
+        "gh 404": (("gh", ["HTTP 404: Not Found", ""]), (1, 1)),
+        "git 502": (("git", [bad_gateway, ""]), (1, 1)),
+    }
+    errors = [
+        f"{name}: ran {result[0]}x, exit {result[1]}; expected {expected}"
+        for name, (args, expected) in cases.items()
+        if (result := calls(*args)) != expected
+    ]
+    # S101: `assert` is the normal, expected way to fail a pytest test.
+    assert not errors, "\n".join(errors)  # noqa: S101
+
+
+@pytest.mark.parametrize(
+    "answers", rendered_params(lambda entry: entry.get("project_type") == "Template")
+)
+def test_azdo_requeues_expired_pr_policy(rendered, answers, monkeypatch):
+    """Verify the Azure DevOps integration test requeues an expired PR Validation.
+
+    A merge to main while PR Validation runs expires its result, and Azure DevOps can
+    leave the evaluation queued without starting a new build. Runs the rendered
+    wait_for_pr_policy() against stubbed `az` output: an expired evaluation is queued
+    again once per stale build, and a fresh queued one isn't.
+    """
+    script_path = rendered / "scripts" / "integration_test_azdo.py"
+    if not script_path.is_file():
+        pytest.skip("this template's projects are always on GitHub")
+    monkeypatch.syspath_prepend(str(rendered / "scripts"))
+    for name in ("console", "azure_cli", "docs_links", "repo_edits", "web_checks"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    spec = importlib.util.spec_from_file_location("azdo_under_test", script_path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(script, "save_pipeline_log", lambda *_args: None)
+
+    def evaluation(status: str, build_id: int | None, *, expired: bool = False):
+        context = {} if build_id is None else {"buildId": build_id}
+        if expired:
+            context["isExpired"] = True
+        return {
+            "evaluationId": "eval-1",
+            "status": status,
+            "context": context,
+            "configuration": {"type": {"displayName": "Build"}},
+        }
+
+    def queues(states: list[dict]) -> tuple[str, int]:
+        """Wait on a PR whose policy passes through `states`.
+
+        Returns:
+            The wait's result, and how many times it queued the evaluation.
+
+        """
+        remaining = list(states)
+        queued = []
+
+        def fake_az_poll(*args: str) -> str:
+            if args[:4] == ("repos", "pr", "policy", "queue"):
+                queued.append(args)
+                return ""
+            return json.dumps(
+                [remaining.pop(0) if len(remaining) > 1 else remaining[0]]
+            )
+
+        monkeypatch.setattr(script, "az_poll", fake_az_poll)
+        result = script.wait_for_pr_policy("https://dev.azure.com/org/", "proj", "7")
+        return result, len(queued)
+
+    expired_mid_run = [
+        evaluation("running", 1),
+        evaluation("queued", 1, expired=True),
+        evaluation("queued", 1, expired=True),
+        evaluation("running", 2),
+        evaluation("approved", 2),
+    ]
+    waiting_for_an_agent = [evaluation("queued", None), evaluation("approved", 1)]
+    # S101: `assert` is the normal, expected way to fail a pytest test.
+    assert queues(expired_mid_run) == ("approved", 1)  # noqa: S101
+    assert queues(waiting_for_an_agent) == ("approved", 0)  # noqa: S101
+
+
+@pytest.mark.parametrize(
+    "answers", rendered_params(lambda entry: entry.get("project_type") == "Template")
+)
+def test_key_vault_passes_data_answers(rendered, answers, monkeypatch):
+    """Verify the Key Vault integration test adds each --data answer to its copy.
+
+    A descendant template passes its own required answers this way. Runs the rendered
+    copy_answers(): it keeps the Key Vault answer first, adds each --data value as a -d
+    argument, and rejects one that isn't QUESTION=ANSWER.
+    """
+    scripts = rendered / "scripts"
+    if not (scripts / "integration_test_azdo.py").is_file():
+        pytest.skip("the Key Vault script imports the Azure DevOps one")
+    monkeypatch.syspath_prepend(str(scripts))
+    for name in (
+        "console", "azure_cli", "docs_links", "repo_edits", "web_checks",
+        "integration_test_azdo", "integration_test_github",
+    ):  # fmt: skip
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    spec = importlib.util.spec_from_file_location(
+        "key_vault_under_test", scripts / "integration_test_key_vault.py"
+    )
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    key_vault = ("-d", "secrets_store=Azure Key Vault")
+    # S101: `assert` is the normal, expected way to fail a pytest test.
+    assert script.copy_answers([]) == key_vault  # noqa: S101
+    assert script.copy_answers(["acr_name=kvtest", "note=a=b"]) == (  # noqa: S101
+        *key_vault, "-d", "acr_name=kvtest", "-d", "note=a=b",
+    )  # fmt: skip
+    with pytest.raises(SystemExit, match="QUESTION=ANSWER"):
+        script.copy_answers(["acr_name"])
 
 
 @pytest.mark.parametrize("answers", rendered_params())

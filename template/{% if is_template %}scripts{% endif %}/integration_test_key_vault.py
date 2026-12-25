@@ -25,6 +25,10 @@ secret in it. On GitHub, that's --client-id, an app registration you own; each r
 federated credentials for its repo, which cleanup removes. On Azure DevOps, it's
 --service-connection, an existing one any pipeline may use. Cleanup deletes each run's
 secrets from the vault.
+
+A descendant template whose Standard copy needs answers this script doesn't set, such
+as a required question of its own, passes each with --data QUESTION=ANSWER in its Key
+Vault tasks' `run` lines.
 """
 
 import argparse
@@ -67,7 +71,7 @@ SECRETS = {
 }
 # A real, harmless HTTPS endpoint, so a notification doesn't fail on delivery.
 APPRISE_TEST_URL = "json://httpbin.org/post"
-KEY_VAULT_ANSWERS = ("-d", "secrets_store=Azure Key Vault")
+KEY_VAULT_ANSWER = "secrets_store=Azure Key Vault"
 GITHUB_SETTINGS = ".github/actions/key-vault-settings/action.yml"
 AZDO_SETTINGS = ".azurepipelines/templates/key-vault-settings.yml"
 # The GitHub workflow step that reads secrets through the key-vault-secrets action.
@@ -422,7 +426,7 @@ def run_github(args: argparse.Namespace, scratch: str) -> RepoResult:
         "GitHub Pages",
         code_coverage=True,
         leaf=True,
-        extra_answers=KEY_VAULT_ANSWERS,
+        extra_answers=args.answers,
     )
     step("Adding federated credentials for main and pull requests")
     # Named after the repo, so cleanup finds them on a shared app.
@@ -546,7 +550,7 @@ def run_azdo(args: argparse.Namespace, scratch: str) -> RepoResult:
         args.project,
         code_coverage=False,
         leaf=True,
-        extra_answers=KEY_VAULT_ANSWERS,
+        extra_answers=args.answers,
     )
     result = RepoResult(
         "Key Vault repo",
@@ -855,6 +859,24 @@ def cleanup(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def copy_answers(data: list[str]) -> tuple[str, ...]:
+    """Build the test repo's extra Copier answers: Key Vault's, then each --data one.
+
+    Returns:
+        The answers as -d arguments.
+
+    Raises:
+        SystemExit: if a --data value isn't QUESTION=ANSWER.
+
+    """
+    answers = ["-d", KEY_VAULT_ANSWER]
+    for answer in data:
+        if not re.fullmatch(r"\w+=.*", answer, re.DOTALL):
+            raise SystemExit(f"--data needs QUESTION=ANSWER, not {answer!r}.")
+        answers += ["-d", answer]
+    return tuple(answers)
+
+
 def check_args(args: argparse.Namespace) -> None:
     """Check that the Azure arguments name either new resources or existing ones.
 
@@ -956,6 +978,13 @@ def main() -> None:
         help="Azure DevOps project",
     )
     parser.add_argument(
+        "--data",
+        action="append",
+        default=[],
+        metavar="QUESTION=ANSWER",
+        help="Another answer for the test repo's copy; repeat for each",
+    )
+    parser.add_argument(
         "--cleanup",
         action="store_true",
         help="Skip creating a repo; delete every repo and Azure resource a run made.",
@@ -965,6 +994,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     check_args(args)
+    args.answers = copy_answers(args.data)
     log_dir = start_log(f"key-vault-{args.platform}")
     say(f"Logging this run to {log_dir}")
 
